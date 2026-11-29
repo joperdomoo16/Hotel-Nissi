@@ -190,12 +190,15 @@ function Filatarjeta(busq) {
 }
 
 const Msgescalamiento = {
-  capacidad: 'Listo, le paso tu cotización al administrador para que te deje apartadas las habitaciones. Quédate pendiente por aquí que ya se conecta contigo.',
-  fechas: 'Listo, le paso tus fechas al administrador para que revise contigo qué se puede hacer. Quédate pendiente por aquí.',
-  reclamo: 'Qué pena contigo por lo ocurrido. Ya le aviso al administrador para que te atienda personalmente, quédate pendiente por aquí.'
+  capacidad: 'Listo{n}, le paso tu cotización al administrador para que te deje apartadas las habitaciones.',
+  fechas: 'Listo{n}, le paso tus fechas al administrador para que revise contigo qué se puede hacer.',
+  reclamo: 'Qué pena contigo{n} por lo ocurrido. Ya le aviso al administrador para que te atienda personalmente.',
+  efectivo: 'Perfecto{n}. Como el pago es en efectivo, le aviso al administrador para que lo coordine contigo.',
+  comprobante: 'Gracias por enviarlo{n}. Hay unos datos del comprobante que no logro confirmar, así que le pido al administrador que lo revise contigo para no dejar nada mal.',
+  tiempo_correo: 'Gracias por tu paciencia{n}. Le pido al administrador que revise tu comprobante.'
 };
 
-function Abrircanaladministrador(celCliente, codRes, motivo, detalle, resumenChat, personas) {
+function Abrircanaladministrador(celCliente, codRes, motivo, detalle, resumenChat, personas, msgPropio) {
   const hRes = Obtenerhojareservas();
   const cel = Normalizaridwhatsapp(celCliente);
   const ahora = Formatearfechahora(new Date());
@@ -229,19 +232,12 @@ function Abrircanaladministrador(celCliente, codRes, motivo, detalle, resumenCha
   const pos = pend.findIndex(function(c) { return c.celular === cel; });
   const turno = pos >= 0 ? pos + 1 : Math.max(1, pend.length);
 
-  let msgCli = '';
-  if (ocupado) {
-    msgCli = motivo === 'efectivo'
-      ? `Debido a que es pago en efectivo, necesitas atención con un administrador. En este momento está ocupado atendiendo a otro huésped; tienes el turno #${turno} en espera. Apenas termine le llegará el aviso para atenderte por este chat.`
-      : (motivo === 'tiempo_correo' || motivo === 'comprobante'
-        ? `Encontramos una anomalía al validar tu comprobante de pago, por lo cual te transferiré con un administrador. En este momento está ocupado atendiendo a otro huésped; tienes el turno #${turno} en espera y te atenderá apenas se desocupe.`
-        : `En este momento el administrador está ocupado atendiendo a otro huésped. Tienes el turno #${turno} en espera; apenas finalice esa conversación le llegará el aviso para conectarse contigo por este mismo chat.`);
-  } else {
-    msgCli = motivo === 'efectivo'
-      ? 'Debido a que es pago en efectivo, te voy a comunicar con un administrador. Por favor permanece en línea en el chat mientras se conecta contigo.'
-      : (motivo === 'comprobante'
-        ? 'Encontramos una anomalía al validar los datos de tu comprobante de pago, por lo cual te voy a transferir con un administrador para revisarlo contigo. Por favor permanece en línea en el chat.'
-        : (motivo === 'tiempo_correo' ? 'Un administrador revisará tu comprobante en breve y se conectará por este medio. Por favor permanece en línea en el chat.' : (Msgescalamiento[motivo] || 'Perfecto, ya te comunico con el administrador, por favor espera en el chat.')));
+  const pn = nom && nom !== 'Cliente' ? Primernombre(nom) : '';
+  const cuerpo = String(msgPropio || Msgescalamiento[motivo] || 'Listo{n}, ya le aviso al administrador para que te atienda.').replace('{n}', pn ? `, ${pn}` : '');
+  const msgCli = cuerpo + (ocupado
+    ? ` Ahora mismo está atendiendo a otro huésped; tienes el turno #${turno} y apenas se desocupe te escribe por aquí 🙏`
+    : ' Él te escribe por aquí mismo en un momento 😊');
+  if (!ocupado) {
     Enviartarjetaadminpendiente(cel, Filatarjeta(busq), { nombre: nom, codigoreserva: cod, resumen: resumenFin, resumencontexto: resumenFin, motivorequerimiento: motivoFin, personas: personas }, motivo, pend.length, turno > 1 ? `Turno #${turno} · ` : '');
   }
   Enviarmensajewhatsapp(cel, msgCli);
@@ -291,7 +287,7 @@ function Procesarmensajeclienteencanal(celCliente, msg) {
     if (msg.type === 'text' && msg.text && msg.text.body) {
       Guardarmapeomensajecanal(Enviarmensajewhatsapp(cred.celularadmin, `[En espera] ${conv.nombre || 'Cliente'} (${conv.codigoreserva || Formatearnumerocomando(cel)}) escribió: "${extra}"\nResponde SI para iniciar la atención.`), cel, conv.codigoreserva, 'cliente->admin');
     }
-    Enviarmensajewhatsapp(cel, 'Estamos buscando a un administrador disponible para atenderte, por favor permanece en línea en el chat.');
+    Enviarmensajewhatsapp(cel, 'Ya le avisé al administrador y te escribe por aquí mismo en un momento, gracias por tu paciencia 😊');
     return;
   }
   Actualizarconversacion(cel, patch);

@@ -340,7 +340,7 @@ function Revisarcanales() {
       continue;
     }
     if (String(Filas[C][7] || '') !== 'RECORDATORIO_ENVIADO' && Minabierto >= Limcli) {
-      Enviarmensajewhatsapp(Cel, Adminocupado ? `Por favor espera en el chat; el administrador sigue atendiendo a otro huésped (tienes el turno #${Turno}). Apenas finalice le llegará el aviso para atenderte.` : 'Por favor espera en el chat, seguimos buscando a un administrador disponible para atenderte.');
+      Enviarmensajewhatsapp(Cel, Adminocupado ? `Sigo pendiente de ti 😊 El administrador aún está atendiendo a otro huésped; tienes el turno #${Turno} y apenas termine te escribe por aquí.` : 'Sigo pendiente de ti 😊 Ya le avisé al administrador y en un momento te escribe por aquí, gracias por tu paciencia.');
       Actualizarconversacion(Cel, { ultimorecordatoriocliente: Formatearfechahora(new Date()), avisodemoracanal: 'RECORDATORIO_ENVIADO' });
     }
     const Ultrecadm = Filas[C][8] ? new Date(Filas[C][8]).getTime() : Aperturams;
