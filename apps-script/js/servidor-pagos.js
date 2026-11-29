@@ -94,9 +94,55 @@ function Registrarcomprobante(Celularcliente, Codigoreserva, Datoscomprobante) {
       Pos = I; Ampl = Esampliacion; break;
     }
   }
+  if (Pos < 0) {
+    const Hoyiso = Utilities.formatDate(new Date(), Parametrosistema.zonahoraria, 'yyyy-MM-dd');
+    for (let I = Filasres.length - 1; I >= 1; I--) {
+      if (Coincidereservacliente(Filasres[I], Codigoreserva || '', Celularlimpio) && String(Filasres[I][15]) === 'Vencida' &&
+        String(Filasres[I][23] || '').indexOf('Vencida por superar') === 0 && Normalizarfecha(Filasres[I][7]) > Hoyiso) { Pos = I; break; }
+    }
+  }
   if (Pos < 0) { return { exito: false, mensaje: 'No se encontró una reserva apartada activa para asociar el comprobante.' }; }
   const Lista = Ampl ? [Pos] : Indicesgrupo(Filasres, Pos), Lider = Liderdelista(Filasres, Lista);
   const Indice = Lider + 1, Grupo = Grupofila(Filasres[Lider]), Codigo = String(Filasres[Lider][0]);
+  const Ahorachk = Date.now();
+  const Tarde = !Ampl && Lista.some(function(J) {
+    const E = String(Filasres[J][15]);
+    return E === 'Vencida' || (E === 'Apartada' && Filasres[J][17] && new Date(Filasres[J][17]).getTime() < Ahorachk);
+  });
+  const Tomadas = Tarde ? Lista.filter(function(J) { return Habitacionocupadaporotro(Filasres, J, Lista); }) : [];
+  if (Tomadas.length) {
+    const Habst = Tomadas.map(function(J) { return String(Filasres[J][5]).padStart(2, '0'); }).join(' y ');
+    const Montotxt = Montoleido.toLocaleString('es-CO');
+    const Lleg = Normalizarfecha(Filasres[Lider][6]), Sal = Normalizarfecha(Filasres[Lider][7]);
+    const Pers = Lista.reduce(function(S, J) { return S + Number(Filasres[J][9] || 1); }, 0);
+    Lista.forEach(function(J) {
+      Hojareservas.getRange(J + 1, 16).setValue('Vencida');
+      Hojareservas.getRange(J + 1, 24).setValue(Sanitizarcelda(`Pago tardío $${Montotxt} (ref. ${Reflimpia || 'captura'}): hab. ${Habst} ya tomada, se ofrece reubicación`, 140));
+    });
+    const Libres = Pers <= 3 ? Consultardisponibilidad(Lleg, Sal, Pers).disponibles : [];
+    CacheService.getScriptCache().put(`PAGOTARDE_${Celularlimpio}`, JSON.stringify({
+      monto: Montoleido, referencia: Datoscomprobante.referencia || Reflimpia, entidad: Entidadleida, fecha: Fechaleida,
+      nombredestino: Datoscomprobante.nombredestino || '', numerodestino: Datoscomprobante.numerodestino || '', idimagen: Idimagen,
+      codigoanterior: Codigo, habitacion: Habst, llegada: Lleg, salida: Sal, personas: Pers,
+      ofrecidas: Libres.map(function(H) { return H.numero; })
+    }), 21600);
+    const Nomcli = Primernombre(String(Filasres[Lider][2] || '').replace(/^Por confirmar$/i, ''));
+    const Saludo = `Gracias por tu pago${Nomcli ? ', ' + Nomcli : ''}. Qué pena contigo: el tiempo del apartado se venció y mientras tanto la habitación ${Habst} quedó reservada por otro huésped`;
+    let Txt;
+    if (Libres.length) {
+      const Porprecio = {};
+      Libres.forEach(function(H) { (Porprecio[H.tarifanoche] = Porprecio[H.tarifanoche] || []).push(H.numero); });
+      const Ops = Object.keys(Porprecio).map(function(T) { const N = Porprecio[T]; return `${N.length > 1 ? 'las habitaciones' : 'la habitación'} ${N.length > 1 ? N.slice(0, -1).join(', ') + ' y ' + N[N.length - 1] : N[0]} a $${Number(T).toLocaleString('es-CO')} la noche`; }).join(' y ');
+      Txt = `${Saludo}, pero para tus mismas fechas tengo ${Libres.length > 1 ? 'disponibles' : 'disponible'} ${Ops}. ¿Te gustaría que pasemos tu pago a alguna de ellas? 😊`;
+    } else {
+      Txt = `${Saludo}, y para esas mismas fechas ya no me quedan habitaciones libres. ¿Quieres que te revise fechas cercanas para pasar allí tu pago?`;
+    }
+    Enviarmensajewhatsapp(Obtenerdestinowhatsappreserva(Filasres[Lider]) || Celularlimpio, Txt);
+    const Avisoadm = `Pago tardío · ${Codigo} (${Filasres[Lider][2]}): $${Montotxt} ref. ${Reflimpia || 'N/A'}. La habitación ${Habst} ya fue tomada por otro cliente; la IA le está ofreciendo ${Libres.length ? 'las habitaciones ' + Libres.map(function(H) { return H.numero; }).join(', ') : 'fechas cercanas'}. Si no acepta, te pedirá hablar contigo.`;
+    if (Idimagen) { Reenviarmediawhatsapp(Credenciales.celularadmin, 'image', Idimagen, Avisoadm); } else { Enviarmensajeinteligente(Credenciales.celularadmin, Avisoadm, false); }
+    Registrarbitacora('Pagos', 'PagoTardioReubicar', `${Codigo} · hab ${Habst} · $${Montotxt} · ofrecidas ${Libres.length}`);
+    return { exito: false, confirmada: false, conflicto: true, mensajeenviado: true };
+  }
 
   if (Reflimpia) {
     for (let J = 1; J < Filasres.length; J++) {
@@ -146,7 +192,8 @@ function Registrarcomprobante(Celularcliente, Codigoreserva, Datoscomprobante) {
     return { exito: false, confirmada: false, encanal: true, anomalia: Validaciondest.motivo };
   }
   if (Montoleido < Minimo) {
-    Abrircanaladministrador(Destinocliente, Codigo, 'comprobante', `Monto captura ($${Montoleido.toLocaleString('es-CO')}) menor al requerido ($${Minimo.toLocaleString('es-CO')})`);
+    Abrircanaladministrador(Destinocliente, Codigo, 'comprobante', `Monto captura ($${Montoleido.toLocaleString('es-CO')}) menor al requerido ($${Minimo.toLocaleString('es-CO')})`, '', 0,
+      `Gracias por enviarlo{n}. Veo que el comprobante es por $${Montoleido.toLocaleString('es-CO')} y el valor de tu reserva es $${Minimo.toLocaleString('es-CO')}, así que le pido al administrador que lo revise contigo para no dejar nada mal.`);
     return { exito: false, confirmada: false, encanal: true };
   }
 
@@ -337,6 +384,20 @@ function Revisarapartados() {
   if (typeof Revisarhabitacioneslimpieza === 'function') { Revisarhabitacioneslimpieza(); }
 }
 
+function Aplicarpagopendiente(Cel, Codigo) {
+  const Celularlimpio = Normalizaridwhatsapp(Cel), Cache = CacheService.getScriptCache(), Clave = `PAGOTARDE_${Celularlimpio}`;
+  const Guardado = Cache.get(Clave);
+  if (!Guardado) { return { exito: false, mensaje: 'No hay un pago pendiente por trasladar para este cliente.' }; }
+  const Pago = JSON.parse(Guardado);
+  const Hojares = Obtenerhojareservas(), Filas = Hojares.getDataRange().getValues();
+  const Previa = Filas.find(function(F) { return String(F[0]) === String(Pago.codigoanterior); });
+  if (Previa && Previa[3]) { Guardardatoshuesped(Celularlimpio, Codigo, Previa[2], Previa[3], Previa[10], Previa[4]); }
+  const Res = Registrarcomprobante(Celularlimpio, Codigo, Pago);
+  if (Res && (Res.confirmada || Res.encanal)) { Cache.remove(Clave); }
+  if (Res && Res.confirmada) { Res.nota = 'La confirmación ya le llegó al cliente por WhatsApp: responde solo algo corto y cálido.'; }
+  return Res;
+}
+
 function Registrarosincronizarreserva(Datos, Autorizadoadmin) {
   if (Autorizadoadmin && Datos.estado === 'Confirmada') {
     const Res = Apartarhabitacion(Datos.celular, Datos.habitacion, Datos.llegada, Datos.salida, Datos.huespedes, 'Recepcion', Datos.camasseparadas);
@@ -345,7 +406,9 @@ function Registrarosincronizarreserva(Datos, Autorizadoadmin) {
     const Libro = SpreadsheetApp.getActiveSpreadsheet();
     const Hojares = Obtenerhojareservas();
     const Hojahab = Libro.getSheetByName('Habitaciones');
-    const Ult = Hojares.getLastRow();
+    const Codigos = Hojares.getRange(1, 1, Hojares.getLastRow(), 1).getValues();
+    let Ult = Hojares.getLastRow();
+    for (let K = Codigos.length - 1; K >= 1; K--) { if (String(Codigos[K][0]) === String(Res.codigo)) { Ult = K + 1; break; } }
     const Esmixto = String(Datos.entidadpago || '').toLowerCase().indexOf('mixt') !== -1 || (Number(Datos.montonequi) > 0 && Number(Datos.montoefectivo) > 0);
     if (Esmixto) {
       Hojares.getRange(Ult, 19).setValue('Mixto');
