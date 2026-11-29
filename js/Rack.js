@@ -18,14 +18,27 @@ function Cargarhabitaciones() {
   const Manana = Formatearfechalocal(new Date(Ahora.getTime() + 86400000));
 
   if (typeof Consultardisponibilidadservidor === 'function') {
+    if (Estadorecepcion.cargandorack) return;
+    Estadorecepcion.cargandorack = true;
+    const Contenedor = document.getElementById('rackGrid');
+    if (Contenedor && !Estadorecepcion.habitaciones.length) {
+      Contenedor.textContent = 'Cargando habitaciones...';
+    }
     Consultardisponibilidadservidor(Cadenahoy, Manana, 1)
       .then(function(Respuesta) {
-        Estadorecepcion.habitaciones = (Respuesta && Array.isArray(Respuesta.todas)) ? Respuesta.todas : Obtenercatalogorespaldo();
+        if (Respuesta && Array.isArray(Respuesta.todas)) {
+          Estadorecepcion.habitaciones = Respuesta.todas;
+        } else if (!Estadorecepcion.habitaciones.length) {
+          Estadorecepcion.habitaciones = Obtenercatalogorespaldo();
+        }
         Dibujartablerohabitaciones();
       })
       .catch(function() {
-        Estadorecepcion.habitaciones = Obtenercatalogorespaldo();
+        if (!Estadorecepcion.habitaciones.length) Estadorecepcion.habitaciones = Obtenercatalogorespaldo();
         Dibujartablerohabitaciones();
+      })
+      .finally(function() {
+        Estadorecepcion.cargandorack = false;
       });
   } else {
     Estadorecepcion.habitaciones = Obtenercatalogorespaldo();
@@ -259,6 +272,7 @@ function Guardarcheckinpresencial(Evento) {
             ? Respuesta.mensaje
             : 'No pudimos guardar el check-in en el servidor. Intenta de nuevo.';
         }
+        if (Respuesta && (Respuesta.enproceso || Respuesta.otrasdisponibles)) Cargarhabitaciones();
         return;
       }
       Finalizarcheckinpresencial(Respuesta.codigo || Codigo, Nombre, Hab, Celular);

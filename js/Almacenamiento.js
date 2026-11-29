@@ -38,21 +38,32 @@ function Limpiardatossesion() {
   } catch (Erroralmacenamiento) {}
 }
 
-function Enviarpeticionservidor(Cuerpo) {
+function Pedirservidor(Url, Opciones, Intentos, Limitems) {
+  function Intentar(Restantes) {
+    const Control = typeof AbortController === 'function' ? new AbortController() : null;
+    const Reloj = Control ? setTimeout(function() { Control.abort(); }, Limitems) : null;
+    return fetch(Url, Object.assign({ cache: 'no-store' }, Opciones || {}, Control ? { signal: Control.signal } : {}))
+      .then(function(Respuesta) { return Respuesta.json(); })
+      .then(function(Datos) {
+        clearTimeout(Reloj);
+        return Datos;
+      }, function() {
+        clearTimeout(Reloj);
+        return Restantes > 1 ? Intentar(Restantes - 1) : null;
+      });
+  }
+  return Intentar(Math.max(1, Intentos || 1));
+}
+
+function Enviarpeticionservidor(Cuerpo, Intentos, Limitems) {
   if (!Configuracionhotel.urlservidor) {
     return Promise.resolve(null);
   }
-  return fetch(Configuracionhotel.urlservidor, {
+  return Pedirservidor(Configuracionhotel.urlservidor, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify(Cuerpo)
-  })
-    .then(function(Respuesta) {
-      return Respuesta.json();
-    })
-    .catch(function() {
-      return null;
-    });
+  }, Intentos || 5, Limitems || 7000);
 }
 
 function Autenticaradminservidor(Pin) {
@@ -90,7 +101,7 @@ function Enviarsolicitudservidor(Datosreserva, Tokenadmin) {
   if (Tokenadmin) {
     Carga.tokenadmin = Tokenadmin;
   }
-  return Enviarpeticionservidor(Carga);
+  return Enviarpeticionservidor(Carga, 1, 45000);
 }
 
 function Consultardisponibilidadservidor(Fechallegada, Fechasalida, Cantidadhuespedes) {
@@ -98,13 +109,7 @@ function Consultardisponibilidadservidor(Fechallegada, Fechasalida, Cantidadhues
     return Promise.resolve(null);
   }
   const Parametros = `?llegada=${encodeURIComponent(Fechallegada || '')}&salida=${encodeURIComponent(Fechasalida || '')}&huespedes=${encodeURIComponent(Cantidadhuespedes || 2)}`;
-  return fetch(`${Configuracionhotel.urlservidor}${Parametros}`)
-    .then(function(Respuesta) {
-      return Respuesta.json();
-    })
-    .catch(function() {
-      return null;
-    });
+  return Pedirservidor(`${Configuracionhotel.urlservidor}${Parametros}`, null, 5, 7000);
 }
 
 function Cambiarlimpiezahabitacionservidor(Numerohabitacion, Habilitar, Tokenadmin) {

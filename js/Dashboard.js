@@ -140,7 +140,12 @@ function Cargardashboard() {
     Mostrarfilamensajetabla('Sincronizando reservas desde Google Sheets...', '');
   }
 
+  if (Estadodashboard.cargando) return;
+  Estadodashboard.cargando = true;
   Obtenerreservasservidor(Estadorecepcion.tokensession)
+    .finally(function() {
+      Estadodashboard.cargando = false;
+    })
     .then(function(Respuesta) {
       if (Respuesta && Respuesta.noautorizado) {
         if (typeof Manejarsesionexpirada === 'function') Manejarsesionexpirada();
