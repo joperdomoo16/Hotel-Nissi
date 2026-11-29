@@ -1,3 +1,4 @@
+// servidor-pagos.js - filtro de capturas nequi, correos del banco y apartados vencidos
 // Verificación de pagos, lectura de correos bancarios y vencimiento de apartados
 
 function Normalizarnombrepago(Texto) {
@@ -85,20 +86,23 @@ function Registrarcomprobante(Celularcliente, Codigoreserva, Datoscomprobante) {
   const Idimagen = String(Datoscomprobante.idimagen || '').trim();
 
   const Filasres = Hojareservas.getDataRange().getValues();
-  let Indice = -1, Codigo = Codigoreserva || '';
+  let Pos = -1, Ampl = false;
   for (let I = Filasres.length - 1; I >= 1; I--) {
     const Est = String(Filasres[I][15]);
     const Esampliacion = Est === 'Confirmada' && String(Filasres[I][23] || '').indexOf('pendiente transferencia') !== -1;
-    if (Coincidereservacliente(Filasres[I], Codigo, Celularlimpio) && (Est === 'Apartada' || Est === 'Verificando' || Esampliacion)) {
-      Indice = I + 1; Codigo = String(Filasres[I][0]); break;
+    if (Coincidereservacliente(Filasres[I], Codigoreserva || '', Celularlimpio) && (Est === 'Apartada' || Est === 'Verificando' || Esampliacion)) {
+      Pos = I; Ampl = Esampliacion; break;
     }
   }
-  if (Indice < 0) { return { exito: false, mensaje: 'No se encontró una reserva apartada activa para asociar el comprobante.' }; }
+  if (Pos < 0) { return { exito: false, mensaje: 'No se encontró una reserva apartada activa para asociar el comprobante.' }; }
+  const Lista = Ampl ? [Pos] : Indicesgrupo(Filasres, Pos), Lider = Liderdelista(Filasres, Lista);
+  const Indice = Lider + 1, Grupo = Grupofila(Filasres[Lider]), Codigo = String(Filasres[Lider][0]);
 
   if (Reflimpia) {
     for (let J = 1; J < Filasres.length; J++) {
       const Refprevia = Normalizarreferencia(Filasres[J][13] || Filasres[J][20]), Codprevio = String(Filasres[J][0]);
-      if (Refprevia && Refprevia === Reflimpia && Codprevio !== Codigo && String(Filasres[J][15]) === 'Confirmada') {
+      const Mismogrupo = Boolean(Grupo) && Grupofila(Filasres[J]) === Grupo;
+      if (Refprevia && Refprevia === Reflimpia && Codprevio !== Codigo && !Mismogrupo && String(Filasres[J][15]) === 'Confirmada') {
         Hojareservas.getRange(Indice, 16).setValue('Rechazada');
         Hojareservas.getRange(Indice, 24).setValue(`Rechazada: referencia duplicada (${Reflimpia} usada en ${Codprevio})`);
         Enviarmensajewhatsapp(Credenciales.celularadmin, `Alerta de posible fraude: el cliente ${Formatearnumerocomando(Celularlimpio)} (${Codigo}) envió una captura con referencia ${Reflimpia} ya usada en ${Codprevio}.`);
@@ -122,17 +126,14 @@ function Registrarcomprobante(Celularcliente, Codigoreserva, Datoscomprobante) {
   const Mediopago = String(Reserva[18] || '').toLowerCase();
   const Coincidemixto = String(Reserva[23] || '').match(/\[Mixto Nequi:(\d+)/i);
   const Esmixto = !Esampliacion && Mediopago === 'mixto' && Boolean(Coincidemixto);
-  const Montoobj = Esampliacion ? Number(Reserva[26] || 0) : (Esmixto ? Number(Coincidemixto[1]) : Number(Reserva[11] || 0));
+  const Montoobj = Esampliacion ? Number(Reserva[26] || 0) : (Esmixto ? Number(Coincidemixto[1]) : Resumengrupo(Filasres, Lista).total);
   const Minimo = Math.round(Montoobj * (Number(Config.PAGOMINIMOPORCENTAJE || 100) / 100));
   const Refguardar = Sanitizarcelda(Datoscomprobante.referencia || Reflimpia || 'CAPTURA', 60);
 
-  Hojareservas.getRange(Indice, 15).setValue(Entidadleida);
-  if (!Esampliacion) { Hojareservas.getRange(Indice, 16).setValue('Verificando'); }
-  Hojareservas.getRange(Indice, 18).setValue(Ahoratexto);
-  if (!Esmixto && !Esampliacion) { Hojareservas.getRange(Indice, 19).setValue('Transferencia'); }
-  Hojareservas.getRange(Indice, 20).setValue(Montoleido);
-  Hojareservas.getRange(Indice, 21).setValue(Refguardar);
-  Hojareservas.getRange(Indice, 22).setValue(Fechaleida);
+  Lista.forEach(function(J) {
+    Hojareservas.getRange(J + 1, 15, 1, 2).setValues([[Entidadleida, Esampliacion ? Filasres[J][15] : 'Verificando']]);
+    Hojareservas.getRange(J + 1, 18, 1, 5).setValues([[Ahoratexto, (!Esmixto && !Esampliacion) ? 'Transferencia' : Filasres[J][18], Montoleido, Refguardar, Fechaleida]]);
+  });
 
   const Destinocliente = Obtenerdestinowhatsappreserva(Reserva) || Celularlimpio;
   const Numcmd = Obtenercelularlegiblereserva(Reserva);
@@ -156,11 +157,11 @@ function Registrarcomprobante(Celularcliente, Codigoreserva, Datoscomprobante) {
     Hojareservas.getRange(Indice, 24).setValue(Sanitizarcelda(String(Reserva[23]).replace('pendiente transferencia', 'pagada por transferencia'), 140));
     Enviarmensajewhatsapp(Destinocliente, `Comprobante recibido. Tu ampliación de check-out de la habitación ${Hab} hasta las ${Horasalida} está confirmada.`);
     const Capamp = `Ampliación pagada por ${Entidadleida} · ${Codigo} (Hab. ${Hab} · ${Reserva[2]})\nSalida: ${Horasalida} · Monto captura: $${Montoleido.toLocaleString('es-CO')} COP (ref. ${Refguardar})\n\nRecuerda revisar los movimientos de tu app Nequi para verificar el ingreso. Si ves alguna anomalía, abre canal con:\nabrir canal con ${Numcmd}`;
-    if (!(Idimagen && Reenviarmediawhatsapp(Credenciales.celularadmin, 'image', Idimagen, Capamp))) { Enviarmensajeinteligente(Credenciales.celularadmin, Capamp, '', []); }
+    if (!(Idimagen && Reenviarmediawhatsapp(Credenciales.celularadmin, 'image', Idimagen, Capamp))) { Enviarmensajeinteligente(Credenciales.celularadmin, Capamp); }
     return { exito: true, confirmada: true, codigo: Codigo };
   }
 
-  const Filaact = Hojareservas.getRange(Indice, 1, 1, 28).getValues()[0];
+  const Filaact = Hojareservas.getRange(Indice, 1, 1, 29).getValues()[0];
   Confirmarreservaynotificar(Hojareservas, Hojahabitaciones, Indice, Filaact, Montoleido, Refguardar, Entidadleida, 'CAPTURA-NEQUI', Idimagen);
   return { exito: true, confirmada: true, codigo: Codigo, idpago: 'CAPTURA-NEQUI' };
 }
@@ -197,34 +198,45 @@ function Intentarcruzarcomprobante(Codigoreserva) {
 function Confirmarreservaynotificar(Hojareservas, Hojahabitaciones, Indicefila, Reserva, Montopagado, Referencia, Entidad, Idpagobanco, Idimagencaptura) {
   const Codigo = String(Reserva[0]);
   const Hab = String(Reserva[5]).padStart(2, '0');
-  const Total = Number(Reserva[11] || 0);
-  const Saldo = Math.max(0, Total - Number(Montopagado || 0));
+  const Grupo = Grupofila(Reserva), Miembros = [];
+  if (Grupo) {
+    Hojareservas.getDataRange().getValues().forEach(function(F, J) {
+      if (Grupofila(F) === Grupo && ['Vencida', 'Cancelada', 'Rechazada', 'Finalizada'].indexOf(String(F[15])) < 0) { Miembros.push({ fila: J + 1, datos: F }); }
+    });
+  }
+  if (!Miembros.length) { Miembros.push({ fila: Indicefila, datos: Reserva }); }
+  const Esgrupo = Miembros.length > 1;
+  const Detalle = Miembros.map(function(M) { const P = Number(M.datos[9] || 1); return `Hab ${String(M.datos[5]).padStart(2, '0')} (${P} ${P === 1 ? 'persona' : 'personas'})`; }).join(' + ');
+  const Total = Miembros.reduce(function(S, M) { return S + Number(M.datos[11] || 0); }, 0);
+  const Pagado = Number(Montopagado || 0), Saldo = Math.max(0, Total - Pagado);
   const Obs = String(Reserva[23] || '').trim();
-
-  Hojareservas.getRange(Indicefila, 13).setValue(Number(Montopagado));
-  Hojareservas.getRange(Indicefila, 14).setValue(Sanitizarcelda(Referencia, 60));
-  Hojareservas.getRange(Indicefila, 15).setValue(Sanitizarcelda(Entidad, 40));
-  Hojareservas.getRange(Indicefila, 16).setValue('Confirmada');
-  Hojareservas.getRange(Indicefila, 23).setValue(Sanitizarcelda(Idpagobanco || 'MANUAL', 60));
-  Hojareservas.getRange(Indicefila, 24).setValue(Sanitizarcelda(Obs ? `${Obs} · Confirmada` : 'Confirmada por comprobante', 140));
   const Hoytexto = Utilities.formatDate(new Date(), Parametrosistema.zonahoraria, 'yyyy-MM-dd');
-  if (Normalizarfecha(Reserva[6]) <= Hoytexto) { Cambiarocupacionhabitacion(Hojahabitaciones, Hab, 'Ocupada'); }
+
+  let Restante = Pagado;
+  Miembros.forEach(function(M, K) {
+    const Parte = K === Miembros.length - 1 ? Restante : Math.min(Restante, Math.round(Pagado * Number(M.datos[11] || 0) / (Total || 1)));
+    Restante -= Parte;
+    Hojareservas.getRange(M.fila, 13, 1, 4).setValues([[Parte, Sanitizarcelda(Referencia, 60), Sanitizarcelda(Entidad, 40), 'Confirmada']]);
+    Hojareservas.getRange(M.fila, 23).setValue(Sanitizarcelda(Idpagobanco || 'MANUAL', 60));
+    if (Normalizarfecha(M.datos[6]) <= Hoytexto) { Cambiarocupacionhabitacion(Hojahabitaciones, M.datos[5], 'Ocupada'); }
+  });
+  Hojareservas.getRange(Indicefila, 24).setValue(Sanitizarcelda(Obs ? `${Obs} · Confirmada` : 'Confirmada por comprobante', 140));
 
   Notificarreservaconfirmada({
-    codigo: Codigo, habitacion: Hab, canal: String(Reserva[16] || 'WhatsApp'),
+    codigo: Codigo, habitacion: Hab, detallehabs: Esgrupo ? Detalle : '', canal: String(Reserva[16] || 'WhatsApp'),
     nombre: String(Reserva[2] || 'Viajero'), cedula: String(Reserva[3] || ''),
     celular: Obtenercelularlegiblereserva(Reserva), idwhatsapp: Obtenerdestinowhatsappreserva(Reserva),
     llegada: Normalizarfecha(Reserva[6]), salida: Normalizarfecha(Reserva[7]),
-    noches: Number(Reserva[8] || 1), personas: Number(Reserva[9] || 1),
+    noches: Number(Reserva[8] || 1), personas: Miembros.reduce(function(S, M) { return S + Number(M.datos[9] || 0); }, 0),
     horallegada: String(Reserva[10] || 'Por confirmar'), horasalida: String(Reserva[24] || ''),
-    total: Total, pagado: Number(Montopagado || 0), entidad: String(Reserva[18]) === 'Mixto' ? 'Mixto (Nequi + Efectivo)' : Entidad, referencia: Referencia,
+    total: Total, pagado: Pagado, entidad: String(Reserva[18]) === 'Mixto' ? 'Mixto (Nequi + Efectivo)' : Entidad, referencia: Referencia,
     observaciones: Obs, idimagencaptura: Idimagencaptura || '', requiererevisionnequi: String(Idpagobanco || '').indexOf('CAPTURA') === 0,
     mensajecliente:
       `Comprobante recibido. Tu reserva ${Codigo} está confirmada en Hospedaje Nissi.\n` +
-      `Habitación ${Hab} · ${Normalizarfecha(Reserva[6])} al ${Normalizarfecha(Reserva[7])} · Llegada ${Reserva[10] || 'Por confirmar'} · Check-out ${Formatearhoradoce(Number(Leerconfiguracionhoja().HORACHECKOUT || 11))}.\n` +
-      `Pagado por Nequi: $${Number(Montopagado).toLocaleString('es-CO')} · Saldo pendiente en efectivo: $${Saldo.toLocaleString('es-CO')}. Cualquier inconveniente o cancelación puedes gestionarlo por este mismo chat.`
+      `${Esgrupo ? Detalle : `Habitación ${Hab}`} · ${Normalizarfecha(Reserva[6])} al ${Normalizarfecha(Reserva[7])} · Llegada ${Reserva[10] || 'Por confirmar'} · Check-out ${Formatearhoradoce(Number(Leerconfiguracionhoja().HORACHECKOUT || 11))}.\n` +
+      `Pagado por Nequi: $${Pagado.toLocaleString('es-CO')} · Saldo pendiente en efectivo: $${Saldo.toLocaleString('es-CO')}. Cualquier inconveniente o cancelación puedes gestionarlo por este mismo chat.`
   });
-  Registrarbitacora('Pagos', 'Confirmarreserva', `${Codigo} confirmada (${Idpagobanco})`);
+  Registrarbitacora('Pagos', 'Confirmarreserva', `${Codigo} confirmada (${Idpagobanco})${Esgrupo ? ` · ${Detalle}` : ''}`);
 }
 
 function Leercorreospago() {
@@ -260,8 +272,8 @@ function Leercorreospago() {
     });
 
     if (Hojareservas && Hojareservas.getLastRow() >= 2) {
-      Hojareservas.getRange(2, 1, Hojareservas.getLastRow() - 1, 16).getValues().forEach(function(F) {
-        if (String(F[15]) === 'Verificando') { Intentarcruzarcomprobante(String(F[0])); }
+      Hojareservas.getRange(2, 1, Hojareservas.getLastRow() - 1, 29).getValues().forEach(function(F) {
+        if (String(F[15]) === 'Verificando' && !Esseguidorgrupo(F)) { Intentarcruzarcomprobante(String(F[0])); }
       });
     }
   } catch (Errorlectura) {
@@ -287,30 +299,33 @@ function Revisarapartados() {
   const Ahorams = Date.now();
 
   if (Hojareservas && Hojareservas.getLastRow() >= 2) {
-    const Filas = Hojareservas.getRange(2, 1, Hojareservas.getLastRow() - 1, 28).getValues();
+    const Filas = Hojareservas.getRange(2, 1, Hojareservas.getLastRow() - 1, 29).getValues();
     for (let I = 0; I < Filas.length; I++) {
       const Estado = String(Filas[I][15]);
       const Celular = Obtenerdestinowhatsappreserva(Filas[I]);
       const Codigo = String(Filas[I][0]);
       const Marcatiempo = new Date(Filas[I][17] || Filas[I][1]).getTime();
+      const Seguidor = Esseguidorgrupo(Filas[I]), Esgrupo = Boolean(Grupofila(Filas[I]));
 
       if (Estado === 'Apartada' && !isNaN(Marcatiempo) && Ahorams > Marcatiempo) {
         Hojareservas.getRange(I + 2, 16).setValue('Vencida');
         Hojareservas.getRange(I + 2, 24).setValue('Vencida por superar 30 min sin comprobante');
         if (Hojahabitaciones) { Cambiarocupacionhabitacion(Hojahabitaciones, Filas[I][5], 'Disponible'); }
-        if (Celular) {
+        if (Celular && !Seguidor) {
           Actualizarconversacion(Celular, { idinteraccionia: '', codigoreserva: '' });
-          Enviarmensajewhatsapp(Celular, 'Tu apartado venció; si aún la quieres, te reviso disponibilidad.');
+          Enviarmensajewhatsapp(Celular, Esgrupo ? 'Tu apartado de las habitaciones venció; si aún las quieres, te reviso disponibilidad.' : 'Tu apartado venció; si aún la quieres, te reviso disponibilidad.');
         }
         Notificaresperahabitacion(Filas[I][5]);
       } else if (Estado === 'Apartada' && !isNaN(Marcatiempo) && (Marcatiempo - Ahorams) / 60000 <= 15) {
         const Obsactual = String(Filas[I][23] || '');
-        if (Obsactual.indexOf('Recordatorio 15m') === -1 && Celular) {
+        if (Obsactual.indexOf('Recordatorio 15m') === -1 && Celular && !Seguidor) {
           const Habnum = String(Filas[I][5]).padStart(2, '0');
           Hojareservas.getRange(I + 2, 24).setValue(`${Obsactual} · Recordatorio 15m`);
-          Enviarmensajewhatsapp(Celular, `Hola, te recordamos desde la recepción de Hospedaje Nissi que tu habitación ${Habnum} (reserva ${Codigo}) sigue apartada por 15 minutos más. Quedamos atentos a tus datos o al comprobante de pago para dejártela confirmada.`);
+          Enviarmensajewhatsapp(Celular, Esgrupo
+            ? `Hola, te recordamos desde la recepción de Hospedaje Nissi que tus habitaciones (reserva ${Codigo}) siguen apartadas por 15 minutos más. Quedamos atentos a tus datos o al comprobante de pago para dejártelas confirmadas.`
+            : `Hola, te recordamos desde la recepción de Hospedaje Nissi que tu habitación ${Habnum} (reserva ${Codigo}) sigue apartada por 15 minutos más. Quedamos atentos a tus datos o al comprobante de pago para dejártela confirmada.`);
         }
-      } else if (Estado === 'Verificando' && !isNaN(Marcatiempo)) {
+      } else if (Estado === 'Verificando' && !isNaN(Marcatiempo) && !Seguidor) {
         const Minutosespera = (Ahorams - Marcatiempo) / 60000;
         if (Minutosespera >= Number(Config.MINUTOSESPERACORREO || 20)) {
           Abrircanaladministrador(Celular, Codigo, 'tiempo_correo', 'Superó 20 min esperando correo del banco');
@@ -339,7 +354,7 @@ function Registrarosincronizarreserva(Datos, Autorizadoadmin) {
     } else {
       Hojares.getRange(Ult, 19).setValue(Sanitizarcelda(Datos.entidadpago || 'Efectivo', 30));
     }
-    Confirmarreservaynotificar(Hojares, Hojahab, Ult, Hojares.getRange(Ult, 1, 1, 28).getValues()[0], Datos.montopagado || Res.montototal, Datos.referenciapago || 'Presencial', Datos.entidadpago || 'Efectivo', 'PRESENCIAL');
+    Confirmarreservaynotificar(Hojares, Hojahab, Ult, Hojares.getRange(Ult, 1, 1, 29).getValues()[0], Datos.montopagado || Res.montototal, Datos.referenciapago || 'Presencial', Datos.entidadpago || 'Efectivo', 'PRESENCIAL');
     const Tlleg = typeof Parsearfechahorallegada === 'function' ? Parsearfechahorallegada(Datos.llegada, Datos.horallegada) : 0;
     if (Tlleg && (Tlleg - Date.now()) < 15 * 60000 && typeof Guardarestadollegada === 'function') { Guardarestadollegada(Res.codigo, { ok: 1 }); }
     return Res;

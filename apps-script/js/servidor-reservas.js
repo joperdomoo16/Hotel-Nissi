@@ -1,3 +1,4 @@
+// servidor-reservas.js - apartados, cupos libres y datos del huesped
 // Servidor en Google Apps Script para Hospedaje Nissi: Base de Datos Google Sheets, Apartados e Inventario
 
 const Parametrosistema = {
@@ -28,12 +29,15 @@ function Formatearfechahora(Fecha) {
   return Utilities.formatDate(Fecha || new Date(), Parametrosistema.zonahoraria, 'yyyy-MM-dd HH:mm:ss');
 }
 
+var _Memo = {};
+
 function Obtenercredenciales() {
+  if (_Memo.cred) { return _Memo.cred; }
   const Propiedades = PropertiesService.getScriptProperties().getProperties();
   const Confighoja = Leerconfiguracionhoja();
   let Adminlimpio = String(Confighoja.CELULARADMIN || Propiedades.CELULARADMIN || '573123639298').replace(/\D/g, '');
   if (Adminlimpio.length === 10 && Adminlimpio.indexOf('3') === 0) { Adminlimpio = '57' + Adminlimpio; }
-  return {
+  return _Memo.cred = {
     clavegemini: String(Propiedades.CLAVEGEMINI || '').trim(),
     tokenwhatsapp: String(Propiedades.TOKENWHATSAPP || '').trim(),
     idtelefonowhatsapp: String(Propiedades.IDTELEFONOWHATSAPP || '').trim(),
@@ -46,14 +50,21 @@ function Obtenercredenciales() {
 }
 
 function Leerconfiguracionhoja() {
+  if (_Memo.config) { return _Memo.config; }
+  const Cache = CacheService.getScriptCache();
+  const Guardado = Cache.get('CFG_HOJA_V1');
+  if (Guardado) {
+    try { return _Memo.config = JSON.parse(Guardado); } catch (Errorcache) {}
+  }
   const Mapa = {
     PAGOMINIMOPORCENTAJE: 100, MINUTOSAPARTADO: 30, MINUTOSESPERACORREO: 20,
-    MINUTOSRECORDATORIOCLIENTE: 2, MINUTOSESPERAADMIN: 15, MINUTOSRECORDATORIOCANAL: 5,
+    MINUTOSRECORDATORIOCLIENTE: 3, MINUTOSESPERAADMIN: 15, MINUTOSRECORDATORIOCANAL: 5,
     MINUTOSINACTIVIDADCANAL: 15, MINUTOSCIERREPOSTCANAL: 15, MINUTOSAVISOCANAL: 15,
     MINUTOSCIERREAUTO: 120, CELULARADMIN: '573123639298', MODOSOMBRA: 'NO',
     TARIFA1PERSONA: 55000, TARIFA2PERSONASCAMACOMPARTIDA: 70000, TARIFA2PERSONASCAMASSEPARADAS: 90000,
     TARIFA3PERSONAS: 110000, VALORHORAADICIONAL: 10000, HORACHECKOUT: 11, MINUTOSRECORDATORIOLIMPIEZA: 20,
-    CUENTANEQUI: 'Nequi: 3123639298',
+    CUENTANEQUI: 'Nequi: 3126609214 a nombre de Justa Emilia Murgas Arias',
+    NUMERONEQUIDESTINO: '3126609214', TITULARNEQUIDESTINO: 'Justa Emilia Murgas Arias',
     REMITENTESBANCOS: 'nequi.com.co,nequi.com,notificacionesnequi.com,bancolombia.com.co,notificacionesbancolombia.com'
   };
   try {
@@ -67,19 +78,69 @@ function Leerconfiguracionhoja() {
         Mapa[Clave] = isNaN(Number(Valor)) || Clave === 'CELULARADMIN' ? Valor : Number(Valor);
       }
     });
+    Cache.put('CFG_HOJA_V1', JSON.stringify(Mapa), 120);
+    return _Memo.config = Mapa;
   } catch (Errorconfig) {}
   return Mapa;
 }
 
-function Registrarbitacora(Modulo, Accion, Detalle) {
+function onEdit(Evento) {
+  if (Evento && Evento.range && Evento.range.getSheet().getName() === 'Configuracion') {
+    CacheService.getScriptCache().remove('CFG_HOJA_V1');
+  }
+}
+
+var _Cola = {};
+var _Enlote = false;
+
+function Obtenerhojacola(Libro, Nombre) {
+  let Hoja = Libro.getSheetByName(Nombre);
+  if (!Hoja && Nombre === 'Registro') {
+    Hoja = Libro.insertSheet('Registro');
+    Hoja.appendRow(['Fechahora', 'Modulo', 'Accion', 'Detalle']);
+  }
+  return Hoja;
+}
+
+function Encolarfila(Nombre, Fila) {
+  if (!_Enlote) {
+    const Hoja = Obtenerhojacola(SpreadsheetApp.getActiveSpreadsheet(), Nombre);
+    if (Hoja) { Hoja.appendRow(Fila); }
+    return;
+  }
+  (_Cola[Nombre] = _Cola[Nombre] || []).push(Fila);
+}
+
+function Vaciarcolas() {
+  const Lotes = _Cola;
+  _Cola = {};
+  _Enlote = false;
+  const Nombres = Object.keys(Lotes);
+  if (!Nombres.length) { return; }
+  const Candado = LockService.getScriptLock();
+  try { Candado.waitLock(5000); } catch (El) {}
   try {
     const Libro = SpreadsheetApp.getActiveSpreadsheet();
-    let Hoja = Libro.getSheetByName('Registro');
-    if (!Hoja) {
-      Hoja = Libro.insertSheet('Registro');
-      Hoja.appendRow(['Fechahora', 'Modulo', 'Accion', 'Detalle']);
-    }
-    Hoja.appendRow([
+    Nombres.forEach(function(Nom) {
+      const Lote = Lotes[Nom], Hoja = Obtenerhojacola(Libro, Nom);
+      if (!Hoja || !Lote.length) { return; }
+      try {
+        const Ini = Hoja.getLastRow() + 1, Falta = Ini + Lote.length - 1 - Hoja.getMaxRows();
+        if (Falta > 0) { Hoja.insertRowsAfter(Hoja.getMaxRows(), Falta); }
+        Hoja.getRange(Ini, 1, Lote.length, Lote[0].length).setValues(Lote);
+      } catch (Errorlote) {
+        Lote.forEach(function(F) { Hoja.appendRow(F); });
+      }
+    });
+  } catch (Errorcola) {
+  } finally {
+    try { Candado.releaseLock(); } catch (Er) {}
+  }
+}
+
+function Registrarbitacora(Modulo, Accion, Detalle) {
+  try {
+    Encolarfila('Registro', [
       Formatearfechahora(new Date()), Sanitizarcelda(Modulo, 40), Sanitizarcelda(Accion, 80),
       Sanitizarcelda(typeof Detalle === 'string' ? Detalle : JSON.stringify(Detalle), 500)
     ]);
@@ -107,20 +168,25 @@ function Reservaestabloqueando(Filareserva, Ahorams) {
   return false;
 }
 
-function Consultardisponibilidad(Fechallegada, Fechasalida, Cantidadhuespedes, Camasseparadas) {
-  const Libro = SpreadsheetApp.getActiveSpreadsheet();
-  const Hojahabitaciones = Libro.getSheetByName('Habitaciones');
-  const Hojareservas = Obtenerhojareservas();
+function Leerbasedisponibilidad() {
+  const Hojahab = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Habitaciones');
+  return {
+    hab: Hojahab.getDataRange().getValues().slice(1),
+    res: Obtenerhojareservas().getDataRange().getValues().slice(1)
+  };
+}
 
-  const Filashabitaciones = Hojahabitaciones.getDataRange().getValues().slice(1);
-  const Filasreservas = Hojareservas.getDataRange().getValues().slice(1);
+function Consultardisponibilidad(Fechallegada, Fechasalida, Cantidadhuespedes, Camasseparadas, Base) {
+  const Huespedesminimos = parseInt(Cantidadhuespedes || 1, 10);
+  if (Huespedesminimos > 3) {
+    return { fechallegada: Fechallegada || 'hoy', fechasalida: Fechasalida || 'por definir', requiereadmin: true, disponibles: [], todas: [], mensaje: 'Para 4 o más personas no consultes habitación por habitación: usa Sugeriralternativas y ofrece las opciones de distribución.' };
+  }
+  const Datos = Base || Leerbasedisponibilidad();
+  const Filashabitaciones = Datos.hab;
+  const Filasreservas = Datos.res;
 
   const Llegadasolicitada = Fechallegada ? new Date(Fechallegada) : null;
   const Salidasolicitada = Fechasalida ? new Date(Fechasalida) : null;
-  const Huespedesminimos = parseInt(Cantidadhuespedes || 1, 10);
-  if (Huespedesminimos > 3) {
-    return { fechallegada: Fechallegada || 'hoy', fechasalida: Fechasalida || 'por definir', requiereadmin: true, disponibles: [], todas: [], mensaje: 'Grupos de más de 3 personas requieren atención directa de un administrador.' };
-  }
 
   const Ahorams = Date.now();
   const Habitacionesocupadasenrango = {};
@@ -195,7 +261,7 @@ function Apartarhabitacion(Celularcliente, Numerohabitacion, Fechallegada, Fecha
     const Personas = parseInt(Cantidadhuespedes || 1, 10);
 
     if (Personas > 3) {
-      return { exito: false, requiereadmin: true, mensaje: 'Para más de 3 personas se requiere atención directa de un administrador.' };
+      return { exito: false, requiereadmin: true, mensaje: 'Una habitación admite máximo 3 personas. Para 4 o más usa Sugeriralternativas y luego Apartaropcion con la opción que acepte el cliente.' };
     }
     if (Celularlimpio) { Liberarapartadosprevioscliente(Hojareservas, Hojahabitaciones, Celularlimpio); }
 
@@ -213,29 +279,11 @@ function Apartarhabitacion(Celularcliente, Numerohabitacion, Fechallegada, Fecha
       return { exito: false, enproceso: false, otrasdisponibles: Otras, mensaje: `La habitación ${Numerohab} ya no está disponible para esas fechas.` };
     }
 
-    const Estadoconv = (typeof Obtenerestadoconversacion === 'function' && Celularlimpio) ? Obtenerestadoconversacion(Celularlimpio) : null;
-    const Nombreprevio = (Estadoconv && Estadoconv.nombre && !/^(cliente|viajero|por confirmar)$/i.test(Estadoconv.nombre)) ? Estadoconv.nombre.trim() : '';
-    const Celularvisible = Normalizarcelularcolombiano(Celularlimpio) || (Estadoconv && Normalizarcelularcolombiano(Estadoconv.telefonocontacto)) || 'Por confirmar';
-
+    const B = Datosbaseapartado(Celularlimpio, Config, Fechallegada, Fechasalida, Canalorigen);
     const Calculo = Calculartarifanoche(Personas, Camasseparadas, Numerohab);
-    const Noches = Math.max(1, Math.round((new Date(Fechasalida) - new Date(Fechallegada)) / 86400000));
-    const Montototal = Noches * Calculo.tarifanoche;
+    const Montototal = B.noches * Calculo.tarifanoche;
     const Codigo = Generarcodigoreservaservidor();
-    const Ahora = new Date();
-    const Vence = new Date(Ahora.getTime() + Number(Config.MINUTOSAPARTADO || 30) * 60000);
-    const Horasalidadefault = `${String(Number(Config.HORACHECKOUT || 11)).padStart(2, '0')}:00`;
-    const Numfila = Hojareservas.getLastRow() + 1;
-
-    Hojareservas.appendRow([
-      Codigo, Formatearfechahora(Ahora).slice(0, 16), Sanitizarcelda(Nombreprevio || 'Por confirmar', 80), '',
-      Celularvisible, Numerohab, Sanitizarcelda(Fechallegada, 15), Sanitizarcelda(Fechasalida, 15), Noches,
-      Personas, 'Por confirmar', Montototal, 0, '', '', 'Apartada',
-      Sanitizarcelda(Canalorigen || 'WhatsApp', 20), Formatearfechahora(Vence), '', '', '', '', '',
-      Sanitizarcelda(Calculo.detallecamas, 100), Horasalidadefault, 0, 0, Sanitizarcelda(Celularlimpio, 60)
-    ]);
-    Hojareservas.getRange(Numfila, 4, 1, 3).setNumberFormat('@');
-    Hojareservas.getRange(Numfila, 5).setValue(Celularvisible);
-    Hojareservas.getRange(Numfila, 6).setValue(Numerohab);
+    Crearfilaapartado(Hojareservas, Object.assign({}, B, { codigo: Codigo, hab: Numerohab, personas: Personas, monto: Montototal, detalle: Calculo.detallecamas, grupo: '' }));
 
     Cambiarocupacionhabitacion(Hojahabitaciones, Numerohab, 'Apartada');
     if (typeof Actualizarconversacion === 'function' && Celularlimpio) {
@@ -244,15 +292,127 @@ function Apartarhabitacion(Celularcliente, Numerohabitacion, Fechallegada, Fecha
     Registrarbitacora('Apartados', 'Apartarhabitacion', `Hab ${Numerohab} apartada (${Codigo}) · ${Calculo.detallecamas} · $${Montototal}`);
 
     return {
-      exito: true, codigo: Codigo, habitacion: Numerohab, tipo: Hablibre.tipo, noches: Noches,
+      exito: true, codigo: Codigo, habitacion: Numerohab, tipo: Hablibre.tipo, noches: B.noches,
       tarifanoche: Calculo.tarifanoche, detallecamas: Calculo.detallecamas, montototal: Montototal,
-      nombreactual: Nombreprevio, tieneapellido: Tieneapellidonombre(Nombreprevio),
-      celularregistrado: Celularvisible !== 'Por confirmar' ? Celularvisible : '',
-      minutosapartado: Number(Config.MINUTOSAPARTADO || 30), venceapartado: Formatearfechahora(Vence)
+      nombreactual: B.nombre, tieneapellido: Tieneapellidonombre(B.nombre),
+      celularregistrado: B.celularvisible !== 'Por confirmar' ? B.celularvisible : '',
+      minutosapartado: Number(Config.MINUTOSAPARTADO || 30), venceapartado: B.vence
     };
   } finally {
     Candado.releaseLock();
   }
+}
+
+function Datosbaseapartado(Celularlimpio, Config, Fechallegada, Fechasalida, Canal) {
+  const Conv = (typeof Obtenerestadoconversacion === 'function' && Celularlimpio) ? Obtenerestadoconversacion(Celularlimpio) : null;
+  const Nombre = (Conv && Conv.nombre && !/^(cliente|viajero|por confirmar)$/i.test(Conv.nombre)) ? Conv.nombre.trim() : '';
+  const Ahora = new Date();
+  return {
+    nombre: Nombre,
+    celularvisible: Normalizarcelularcolombiano(Celularlimpio) || (Conv && Normalizarcelularcolombiano(Conv.telefonocontacto)) || 'Por confirmar',
+    celularlimpio: Celularlimpio, llegada: Fechallegada, salida: Fechasalida, canal: Canal || 'WhatsApp',
+    noches: Math.max(1, Math.round((new Date(Fechasalida) - new Date(Fechallegada)) / 86400000)),
+    registro: Formatearfechahora(Ahora).slice(0, 16),
+    vence: Formatearfechahora(new Date(Ahora.getTime() + Number(Config.MINUTOSAPARTADO || 30) * 60000)),
+    horasalida: `${String(Number(Config.HORACHECKOUT || 11)).padStart(2, '0')}:00`
+  };
+}
+
+function Crearfilaapartado(Hoja, D) {
+  const Numfila = Hoja.getLastRow() + 1;
+  Hoja.appendRow([
+    D.codigo, D.registro, Sanitizarcelda(D.nombre || 'Por confirmar', 80), '',
+    D.celularvisible, D.hab, Sanitizarcelda(D.llegada, 15), Sanitizarcelda(D.salida, 15), D.noches,
+    D.personas, 'Por confirmar', D.monto, 0, '', '', 'Apartada',
+    Sanitizarcelda(D.canal, 20), D.vence, '', '', '', '', '',
+    Sanitizarcelda(D.detalle, 100), D.horasalida, 0, 0, Sanitizarcelda(D.celularlimpio, 60), D.grupo || ''
+  ]);
+  Hoja.getRange(Numfila, 4, 1, 3).setNumberFormat('@');
+  Hoja.getRange(Numfila, 5, 1, 2).setValues([[D.celularvisible, D.hab]]);
+}
+
+function Apartargrupo(Celularcliente, Detalle, Fechallegada, Fechasalida) {
+  const Candado = LockService.getScriptLock();
+  Candado.waitLock(10000);
+  try {
+    const Hojareservas = Obtenerhojareservas();
+    const Hojahabitaciones = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Habitaciones');
+    const Config = Leerconfiguracionhoja();
+    const Celularlimpio = Normalizaridwhatsapp(Celularcliente);
+    if (Celularlimpio) { Liberarapartadosprevioscliente(Hojareservas, Hojahabitaciones, Celularlimpio); }
+
+    const Libres = Consultardisponibilidad(Fechallegada, Fechasalida, 1).disponibles.map(function(H) { return H.numero; });
+    const Tomadas = Detalle.filter(function(D) { return Libres.indexOf(D.numero) < 0; }).map(function(D) { return D.numero; });
+    if (Tomadas.length) {
+      return { exito: false, cambio: true, mensaje: `La habitación ${Tomadas.join(' y ')} se acaba de ocupar. Ejecuta Sugeriralternativas otra vez y ofrécele las opciones nuevas.` };
+    }
+
+    const B = Datosbaseapartado(Celularlimpio, Config, Fechallegada, Fechasalida, 'WhatsApp');
+    const Lider = Generarcodigoreservaservidor();
+    let Total = 0;
+    const Partes = [];
+    Detalle.forEach(function(D, I) {
+      const Calc = Calculartarifanoche(D.personas, false, D.numero);
+      const Monto = B.noches * Calc.tarifanoche;
+      Total += Monto;
+      Partes.push(`Hab ${D.numero} (${D.personas} ${D.personas === 1 ? 'persona' : 'personas'})`);
+      Crearfilaapartado(Hojareservas, Object.assign({}, B, {
+        codigo: I === 0 ? Lider : Generarcodigoreservaservidor(), hab: D.numero, personas: D.personas, monto: Monto,
+        detalle: `${Calc.detallecamas} · Grupo ${Lider}`, grupo: Lider
+      }));
+      Cambiarocupacionhabitacion(Hojahabitaciones, D.numero, 'Apartada');
+    });
+    if (typeof Actualizarconversacion === 'function' && Celularlimpio) {
+      Actualizarconversacion(Celularlimpio, { codigoreserva: Lider });
+    }
+    Registrarbitacora('Apartados', 'Apartargrupo', `${Lider}: ${Partes.join(' + ')} · $${Total}`);
+
+    return {
+      exito: true, grupo: true, codigo: Lider, habitaciones: Partes.join(' + '), noches: B.noches, montototal: Total,
+      nombreactual: B.nombre, tieneapellido: Tieneapellidonombre(B.nombre),
+      celularregistrado: B.celularvisible !== 'Por confirmar' ? B.celularvisible : '',
+      minutosapartado: Number(Config.MINUTOSAPARTADO || 30), venceapartado: B.vence,
+      nota: 'Pide los datos del titular una sola vez y el pago es por el total del grupo.'
+    };
+  } finally {
+    Candado.releaseLock();
+  }
+}
+
+function Grupofila(F) {
+  return String((F && F[28]) || '').trim();
+}
+
+function Esseguidorgrupo(F) {
+  const G = Grupofila(F);
+  return Boolean(G) && G !== String(F[0]);
+}
+
+function Indicesgrupo(Filas, I) {
+  const G = Grupofila(Filas[I]);
+  if (!G) { return [I]; }
+  const Est = String(Filas[I][15]);
+  const Lista = [];
+  Filas.forEach(function(F, J) { if (Grupofila(F) === G && String(F[15]) === Est) { Lista.push(J); } });
+  return Lista.length ? Lista : [I];
+}
+
+function Liderdelista(Filas, Lista) {
+  for (let K = 0; K < Lista.length; K++) {
+    if (!Esseguidorgrupo(Filas[Lista[K]])) { return Lista[K]; }
+  }
+  return Lista[0];
+}
+
+function Resumengrupo(Filas, Lista) {
+  const Habs = Lista.map(function(J) { return String(Filas[J][5]).padStart(2, '0'); });
+  return {
+    habitaciones: Habs,
+    etiqueta: Habs.length > 1 ? `Habitaciones ${Habs.slice(0, -1).join(', ')} y ${Habs[Habs.length - 1]}` : `Habitación ${Habs[0]}`,
+    detalle: Lista.map(function(J) { const P = Number(Filas[J][9] || 1); return `Hab ${String(Filas[J][5]).padStart(2, '0')} (${P} ${P === 1 ? 'persona' : 'personas'})`; }).join(' + '),
+    personas: Lista.reduce(function(S, J) { return S + Number(Filas[J][9] || 0); }, 0),
+    total: Lista.reduce(function(S, J) { return S + Number(Filas[J][11] || 0); }, 0)
+  };
 }
 
 function Liberarapartadosprevioscliente(Hojareservas, Hojahabitaciones, Celularlimpio) {
@@ -276,15 +436,19 @@ function Liberarapartado(Celularcliente, Codigoreserva, Motivo) {
     const Est = String(Filas[I][15]);
     if (Coincidereservacliente(Filas[I], Codigoreserva, Celularlimpio) && (Est === 'Apartada' || Est === 'Confirmada' || Est === 'En canal')) {
       const Nuevoest = Est === 'Confirmada' ? 'Cancelada' : 'Vencida';
-      Hojareservas.getRange(I + 1, 16).setValue(Nuevoest);
-      Hojareservas.getRange(I + 1, 24).setValue(Sanitizarcelda(Motivo || 'Cancelada por el cliente', 120));
-      if (Hojahabitaciones) { Cambiarocupacionhabitacion(Hojahabitaciones, Filas[I][5], 'Disponible'); }
+      const Lista = Indicesgrupo(Filas, I), Lider = Liderdelista(Filas, Lista), Res = Resumengrupo(Filas, Lista);
+      const Codigo = String(Filas[Lider][0]);
+      Lista.forEach(function(J) {
+        Hojareservas.getRange(J + 1, 16).setValue(Nuevoest);
+        Hojareservas.getRange(J + 1, 24).setValue(Sanitizarcelda(Motivo || 'Cancelada por el cliente', 120));
+        if (Hojahabitaciones) { Cambiarocupacionhabitacion(Hojahabitaciones, Filas[J][5], 'Disponible'); }
+      });
       if (Est === 'Confirmada' && typeof Enviarmensajeinteligente === 'function') {
-        Enviarmensajeinteligente(Obtenercredenciales().celularadmin, `Reserva cancelada por el cliente · ${Filas[I][0]} (Hab. ${String(Filas[I][5]).padStart(2, '0')} · ${Filas[I][2]}). Motivo: ${Motivo || 'Solicitado en chat'}.`, '', []);
+        Enviarmensajeinteligente(Obtenercredenciales().celularadmin, `Reserva cancelada por el cliente · ${Codigo} (${Res.etiqueta} · ${Filas[Lider][2]}). Motivo: ${Motivo || 'Solicitado en chat'}.`);
       }
-      Registrarbitacora('Apartados', 'Liberarapartado', `Reserva ${Filas[I][0]} -> ${Nuevoest}`);
-      if (typeof Notificaresperahabitacion === 'function') { Notificaresperahabitacion(Filas[I][5]); }
-      return { exito: true, codigo: Filas[I][0], estado: Nuevoest, mensaje: `Reserva ${Nuevoest.toLowerCase()} correctamente.` };
+      Registrarbitacora('Apartados', 'Liberarapartado', `Reserva ${Codigo} -> ${Nuevoest} (${Res.etiqueta})`);
+      if (typeof Notificaresperahabitacion === 'function') { Lista.forEach(function(J) { Notificaresperahabitacion(Filas[J][5]); }); }
+      return { exito: true, codigo: Codigo, estado: Nuevoest, mensaje: `Reserva ${Nuevoest.toLowerCase()} correctamente (${Res.etiqueta}).` };
     }
   }
   return { exito: false, mensaje: 'No se encontró una reserva activa para cancelar o liberar.' };
@@ -297,6 +461,7 @@ function Restaurarencanalpendiente(Celularcliente, Codigoreserva) {
   const Filas = Hojareservas.getDataRange().getValues();
   const Celularlimpio = Normalizaridwhatsapp(Celularcliente);
   const Ahorams = Date.now();
+  let Primero = null;
   for (let I = Filas.length - 1; I >= 1; I--) {
     if (!Coincidereservacliente(Filas[I], Codigoreserva, Celularlimpio) || String(Filas[I][15]) !== 'En canal') { continue; }
     const Numhab = String(Filas[I][5] || '').padStart(2, '0');
@@ -311,23 +476,35 @@ function Restaurarencanalpendiente(Celularcliente, Codigoreserva) {
     Hojareservas.getRange(I + 1, 24).setValue(Sanitizarcelda(Obsactual ? `${Obsactual} · ${Nota}` : Nota, 140));
     const Bloqueada = Filas.some(function(R, Idx) { return Idx > 0 && Idx !== I && String(R[5]).padStart(2, '0') === Numhab && Reservaestabloqueando(R, Ahorams); });
     if (Hojahabitaciones && !Bloqueada) { Cambiarocupacionhabitacion(Hojahabitaciones, Numhab, Expirada ? 'Disponible' : 'Apartada'); }
-    return { estadofinal: Nuevoest, habitacion: Numhab };
+    if (!Primero) { Primero = { estadofinal: Nuevoest, habitacion: Numhab }; }
   }
-  return { estadofinal: '', habitacion: '' };
+  return Primero || { estadofinal: '', habitacion: '' };
 }
 
 function Cambiarocupacionhabitacion(Hojahabitaciones, Numerohabitacion, Nuevoestado) {
   const Num = String(Numerohabitacion).padStart(2, '0');
   if (Num === '03' && Nuevoestado !== 'Mantenimiento') { return; }
-  const Datos = Hojahabitaciones.getDataRange().getValues();
+  const Ult = Hojahabitaciones.getLastRow();
+  if (Ult < 2) { return; }
+  const Pos = Hojahabitaciones.getRange(2, 1, Ult - 1, 1).getValues().findIndex(function(R) { return String(R[0]).padStart(2, '0') === Num; });
+  if (Pos < 0) { return; }
   const Ahora = Formatearfechahora(new Date()).slice(0, 16);
-  for (let Indice = 1; Indice < Datos.length; Indice++) {
-    if (String(Datos[Indice][0]).padStart(2, '0') === Num) {
-      Hojahabitaciones.getRange(Indice + 1, 6).setValue(Nuevoestado);
-      Hojahabitaciones.getRange(Indice + 1, 7).setValue(Ahora);
-      break;
-    }
-  }
+  Conbloqueo(function() { Hojahabitaciones.getRange(Pos + 2, 6, 1, 2).setValues([[Nuevoestado, Ahora]]); });
+}
+
+function Conbloqueo(Fn) {
+  const Candado = LockService.getScriptLock();
+  if (Candado.hasLock()) { return Fn(); }
+  try { Candado.waitLock(5000); } catch (El) {}
+  try { return Fn(); } finally { try { Candado.releaseLock(); } catch (Er) {} }
+}
+
+function Editarsegmentofila(Hoja, Fila, Col, Cant, Editar) {
+  Conbloqueo(function() {
+    const Rango = Hoja.getRange(Fila, Col, 1, Cant), Seg = Rango.getValues()[0];
+    Editar(Seg);
+    Rango.setValues([Seg]);
+  });
 }
 
 function Guardardatoshuesped(Celularcliente, Codigoreserva, Nombre, Cedula, Horallegada, Celularcontacto, Parqueadero) {
@@ -375,22 +552,24 @@ function Guardardatoshuesped(Celularcliente, Codigoreserva, Nombre, Cedula, Hora
         };
       }
 
-      Hojareservas.getRange(I + 1, 4, 1, 2).setNumberFormat('@');
-      Hojareservas.getRange(I + 1, 3).setValue(Sanitizarcelda(Nombrefinal, 80));
-      Hojareservas.getRange(I + 1, 4).setValue(Cedulavalida);
-      Hojareservas.getRange(I + 1, 5).setValue(Celularfinal);
-      if (!Filas[I][27] && Celularlimpio) { Hojareservas.getRange(I + 1, 28).setValue(Celularlimpio); }
-      if (Horallegada) { Hojareservas.getRange(I + 1, 11).setValue(Sanitizarcelda(Horallegada, 40)); }
+      const Lista = Indicesgrupo(Filas, I), Lider = Liderdelista(Filas, Lista);
+      Lista.forEach(function(J) {
+        Hojareservas.getRange(J + 1, 4, 1, 2).setNumberFormat('@');
+        Hojareservas.getRange(J + 1, 3, 1, 3).setValues([[Sanitizarcelda(Nombrefinal, 80), Cedulavalida, Celularfinal]]);
+        if (!Filas[J][27] && Celularlimpio) { Hojareservas.getRange(J + 1, 28).setValue(Celularlimpio); }
+        if (Horallegada) { Hojareservas.getRange(J + 1, 11).setValue(Sanitizarcelda(Horallegada, 40)); }
+      });
 
-      const Obslimpia = String(Filas[I][23] || '').replace(/\s*·?\s*Parqueadero:[^·]*/gi, '').trim();
+      const Obslimpia = String(Filas[Lider][23] || '').replace(/\s*·?\s*Parqueadero:[^·]*/gi, '').trim();
       const Detalles = [Obslimpia].filter(Boolean);
       if (Parqueadero) { Detalles.push(`Parqueadero: ${Parqueadero}`); }
-      if (Detalles.length) { Hojareservas.getRange(I + 1, 24).setValue(Sanitizarcelda(Detalles.join(' · '), 140)); }
+      if (Detalles.length) { Hojareservas.getRange(Lider + 1, 24).setValue(Sanitizarcelda(Detalles.join(' · '), 140)); }
 
+      const Codigo = String(Filas[Lider][0]);
       if (typeof Actualizarconversacion === 'function' && Celularlimpio) {
-        Actualizarconversacion(Celularlimpio, { nombre: Nombrefinal, codigoreserva: String(Filas[I][0]), telefonocontacto: Celularfinal });
+        Actualizarconversacion(Celularlimpio, { nombre: Nombrefinal, codigoreserva: Codigo, telefonocontacto: Celularfinal });
       }
-      return { exito: true, codigo: String(Filas[I][0]), nombre: Nombrefinal, cedula: Cedulavalida, celular: Celularfinal, horallegada: Horallegada || 'Por confirmar', parqueadero: Parqueadero || 'No especificado' };
+      return { exito: true, codigo: Codigo, nombre: Nombrefinal, cedula: Cedulavalida, celular: Celularfinal, horallegada: Horallegada || 'Por confirmar', parqueadero: Parqueadero || 'No especificado' };
     }
   }
   return { exito: false, mensaje: 'Primero debes apartar una habitación antes de guardar los datos del huésped.' };

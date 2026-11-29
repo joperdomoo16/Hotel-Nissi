@@ -1,3 +1,4 @@
+// servidor-seguridad.js - pin de recepcion, tokens, limites y validadores
 // Seguridad del servidor: autenticación de recepción, tokens efímeros y validaciones de Colombia
 
 const Hashpinpredeterminado = '9baed8fceea6e36d36670d72429d909547165efc038c293a14a41ef2edf83141';
