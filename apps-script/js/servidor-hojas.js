@@ -107,7 +107,8 @@ function Obtenerestadoconversacion(celRaw) {
 function Actualizarconversacion(celRaw, campos) {
   const cel = Normalizaridwhatsapp(celRaw);
   if (!cel) { return; }
-  const lock = typeof LockService !== 'undefined' ? LockService.getScriptLock() : null;
+  const base = typeof LockService !== 'undefined' ? LockService.getScriptLock() : null;
+  const lock = base && !base.hasLock() ? base : null;
   if (lock) {
     try { lock.waitLock(5000); } catch (err) { console.error('Timeout lock conv (' + cel + '):', err.message); }
   }
@@ -145,6 +146,7 @@ function Actualizarconversacion(celRaw, campos) {
     _Memo.convtabla = null;
   } finally {
     if (lock) {
+      try { SpreadsheetApp.flush(); } catch (ef) {}
       try { lock.releaseLock(); } catch (err) { console.error('[lock-release]', err && err.message); }
     }
   }

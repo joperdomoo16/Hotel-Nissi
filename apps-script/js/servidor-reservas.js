@@ -134,6 +134,7 @@ function Vaciarcolas() {
     });
   } catch (Errorcola) {
   } finally {
+    try { SpreadsheetApp.flush(); } catch (Ef) {}
     try { Candado.releaseLock(); } catch (Er) {}
   }
 }
@@ -248,9 +249,31 @@ function Consultardisponibilidad(Fechallegada, Fechasalida, Cantidadhuespedes, C
   return { fechallegada: Fechallegada || 'hoy', fechasalida: Fechasalida || 'por definir', disponibles: Listadodisponibles, todas: Listadogeneral };
 }
 
-function Apartarhabitacion(Celularcliente, Numerohabitacion, Fechallegada, Fechasalida, Cantidadhuespedes, Canalorigen, Camasseparadas) {
+function Tomarcandado() {
   const Candado = LockService.getScriptLock();
-  Candado.waitLock(10000);
+  if (Candado.hasLock()) { return { propio: false, candado: Candado }; }
+  return Candado.tryLock(15000) ? { propio: true, candado: Candado } : null;
+}
+
+function Soltarcandado(C) {
+  if (!C || !C.propio) { return; }
+  try { SpreadsheetApp.flush(); } catch (Ef) {}
+  try { C.candado.releaseLock(); } catch (Er) {}
+}
+
+const Msgocupado = { exito: false, ocupado: true, mensaje: 'En este momento estamos registrando otra reserva. Intenta de nuevo en unos segundos.' };
+
+function Habitacionocupadaporotro(Filas, J, Excluir) {
+  const F = Filas[J], Hab = String(F[5]).padStart(2, '0'), L = new Date(F[6]), S = new Date(F[7]), Ahora = Date.now();
+  return Filas.some(function(O, K) {
+    return K > 0 && K !== J && Excluir.indexOf(K) < 0 && String(O[5]).padStart(2, '0') === Hab &&
+      Reservaestabloqueando(O, Ahora) && L < new Date(O[7]) && S > new Date(O[6]);
+  });
+}
+
+function Apartarhabitacion(Celularcliente, Numerohabitacion, Fechallegada, Fechasalida, Cantidadhuespedes, Canalorigen, Camasseparadas) {
+  const Bloq = Tomarcandado();
+  if (!Bloq) { return Msgocupado; }
   try {
     const Libro = SpreadsheetApp.getActiveSpreadsheet();
     const Hojareservas = Obtenerhojareservas();
@@ -273,6 +296,7 @@ function Apartarhabitacion(Celularcliente, Numerohabitacion, Fechallegada, Fecha
       if (Habestado && Habestado.estadoactual === 'Apartada') {
         return {
           exito: false, enproceso: true, habitacion: Numerohab, otrasdisponibles: Otras,
+          mensaje: `La habitación ${Numerohab} está apartada por otro cliente que está en proceso de pago. Elige otra habitación o espera a que se libere.`,
           mensajecliente: '¡Qué pena contigo! Acabo de revisar en tiempo real y justo hace un momento otro huésped inició el proceso para reservar esta misma habitación, aunque todavía no la ha confirmado.\n\nSi quieres, podemos esperar unos minutos: si no concreta el pago, te la aparto de una vez y te aviso. O si prefieres no esperar, podemos revisar otra habitación disponible ahora mismo. ¿Cómo te gustaría que sigamos?'
         };
       }
@@ -299,7 +323,7 @@ function Apartarhabitacion(Celularcliente, Numerohabitacion, Fechallegada, Fecha
       minutosapartado: Number(Config.MINUTOSAPARTADO || 30), venceapartado: B.vence
     };
   } finally {
-    Candado.releaseLock();
+    Soltarcandado(Bloq);
   }
 }
 
@@ -332,8 +356,8 @@ function Crearfilaapartado(Hoja, D) {
 }
 
 function Apartargrupo(Celularcliente, Detalle, Fechallegada, Fechasalida) {
-  const Candado = LockService.getScriptLock();
-  Candado.waitLock(10000);
+  const Bloq = Tomarcandado();
+  if (!Bloq) { return Msgocupado; }
   try {
     const Hojareservas = Obtenerhojareservas();
     const Hojahabitaciones = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Habitaciones');
@@ -375,7 +399,7 @@ function Apartargrupo(Celularcliente, Detalle, Fechallegada, Fechasalida) {
       nota: 'Pide los datos del titular una sola vez y el pago es por el total del grupo.'
     };
   } finally {
-    Candado.releaseLock();
+    Soltarcandado(Bloq);
   }
 }
 
@@ -496,7 +520,7 @@ function Conbloqueo(Fn) {
   const Candado = LockService.getScriptLock();
   if (Candado.hasLock()) { return Fn(); }
   try { Candado.waitLock(5000); } catch (El) {}
-  try { return Fn(); } finally { try { Candado.releaseLock(); } catch (Er) {} }
+  try { return Fn(); } finally { try { SpreadsheetApp.flush(); } catch (Ef) {} try { Candado.releaseLock(); } catch (Er) {} }
 }
 
 function Editarsegmentofila(Hoja, Fila, Col, Cant, Editar) {
