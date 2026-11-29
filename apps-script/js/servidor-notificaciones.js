@@ -1,3 +1,4 @@
+// servidor-notificaciones.js - avisos de confirmacion, checkout y resumen del dia
 // Notificaciones de reserva confirmada (WhatsApp + correo HTML), recordatorio de check-out e informe diario
 
 function Enviarcorreoreservaconfirmada(Datos) {
@@ -11,8 +12,9 @@ function Enviarcorreoreservaconfirmada(Datos) {
   const Horasalida = Datos.horasalida || Formatearhoradoce(Horacheckout);
   const Huespedtexto = Datos.cedula ? `${Datos.nombre || 'Viajero'} · C.C. ${Datos.cedula}` : (Datos.nombre || 'Viajero');
 
-  const Html = Rellenarplantilla(Cargarplantilla('Correoreservaconfirmada'), {
-    CODIGO: Datos.codigo || 'NS-0000', HABITACION: String(Datos.habitacion || '01').padStart(2, '0'),
+  const Habtexto = Datos.detallehabs || String(Datos.habitacion || '01').padStart(2, '0');
+  const Html = Rellenarplantilla(Cargarplantilla('apps-script/html/correo-reserva-confirmada.html'), {
+    CODIGO: Datos.codigo || 'NS-0000', HABITACION: Habtexto,
     FECHACONFIRMACION: Formatearfechahora(new Date()).slice(0, 16), CANAL: Datos.canal || 'WhatsApp',
     TOTAL: Formatearpesos(Total), PAGADO: Formatearpesos(Pagado), MEDIOPAGO: Datos.entidad || 'Efectivo',
     REFERENCIA: Datos.referencia || 'Confirmación directa', SALDO: Formatearpesos(Saldo), HUESPED: Huespedtexto,
@@ -24,14 +26,14 @@ function Enviarcorreoreservaconfirmada(Datos) {
 
   const Textoplano =
     `Nueva reserva confirmada · ${Datos.codigo}\n` +
-    `Habitación: ${Datos.habitacion} · Huésped: ${Huespedtexto} (${Datos.celular})\n` +
+    `Habitación: ${Habtexto} · Huésped: ${Huespedtexto} (${Datos.celular})\n` +
     `Estadía: ${Datos.llegada} al ${Datos.salida} (${Datos.noches} noche/s) · ${Datos.personas} persona(s)\n` +
     `Llegada: ${Datos.horallegada} · Check-out: ${Horasalida}\n` +
     `Total: $${Formatearpesos(Total)} COP · Pagado: $${Formatearpesos(Pagado)} COP (${Datos.entidad}) · Saldo: $${Formatearpesos(Saldo)} COP`;
 
   MailApp.sendEmail({
     to: Credenciales.correoadmin,
-    subject: `Reserva confirmada · ${Datos.codigo} · Hab. ${Datos.habitacion} · ${Datos.nombre}`,
+    subject: `Reserva confirmada · ${Datos.codigo} · ${Datos.detallehabs ? 'Grupo' : `Hab. ${Datos.habitacion}`} · ${Datos.nombre}`,
     htmlBody: Html,
     body: Textoplano,
     name: `${Datoscorreo.remitente} · Recepción`
@@ -51,19 +53,19 @@ function Notificarreservaconfirmada(Datos) {
     const Preguntarecibo = '\n\n¿Requieres un recibo de caja?';
     const Msgbase = Datos.mensajecliente ||
       `Tu reserva ${Datos.codigo} está confirmada en Hospedaje Nissi.\n` +
-      `Habitación ${Hab} · ${Datos.llegada} al ${Datos.salida} · Llegada ${Datos.horallegada || 'Por confirmar'}.\n` +
+      `${Datos.detallehabs || `Habitación ${Hab}`} · ${Datos.llegada} al ${Datos.salida} · Llegada ${Datos.horallegada || 'Por confirmar'}.\n` +
       `Check-out: ${Horacheckout}.\n` +
       `Total: $${Total.toLocaleString('es-CO')} COP · Pagado: $${Pagado.toLocaleString('es-CO')} COP · Saldo: $${Saldo.toLocaleString('es-CO')} COP.\n` +
       `Te esperamos en Mingueo.`;
     const Msgconrutas = Msgbase.indexOf('maps.app.goo.gl') !== -1 ? Msgbase : `${Msgbase}${Rutas}`;
     const Msgcliente = /recibo de caja/i.test(Msgconrutas) ? Msgconrutas : `${Msgconrutas}${Preguntarecibo}`;
-    Enviarmensajeinteligente(Destinocliente, Msgcliente, 'reserva_confirmada_cliente', [Datos.nombre || 'Viajero', Datos.codigo]);
+    Enviarmensajeinteligente(Destinocliente, Msgcliente);
   }
 
   const Huespedresumen = Datos.cedula ? `${Datos.nombre} (C.C. ${Datos.cedula})` : Datos.nombre;
   const Resumenadmin =
     `Reserva confirmada · ${Datos.codigo}\n` +
-    `Habitación: ${Hab}\nHuésped: ${Huespedresumen}\nCelular: ${Datos.celular}\n` +
+    `${Datos.detallehabs ? `Habitaciones: ${Datos.detallehabs}` : `Habitación: ${Hab}`}\nHuésped: ${Huespedresumen}\nCelular: ${Datos.celular}\n` +
     `Estadía: ${Datos.llegada} al ${Datos.salida} (${Datos.noches} noche${Number(Datos.noches) > 1 ? 's' : ''}) · ${Datos.personas} persona(s)\n` +
     `Llegada: ${Datos.horallegada || 'Por confirmar'} · Check-out: ${Horacheckout}\n` +
     (Datos.observaciones ? `Detalles: ${Datos.observaciones}\n` : '') +
@@ -81,11 +83,7 @@ function Notificarreservaconfirmada(Datos) {
     if (Idimg) { Guardarmapeomensajecanal(Idimg, Destinocliente, Datos.codigo, 'sistema->admin'); Enviadaconimagen = true; }
   }
   if (!Enviadaconimagen) {
-    Notificaradministradorwhatsapp(`${Resumenadmin}${AvisoNequi}`, [
-      Datos.codigo, Hab, Datos.nombre, Datos.cedula || '-', Datos.celular, Datos.llegada, Datos.salida, Datos.personas,
-      Datos.horallegada || 'Por confirmar', Total.toLocaleString('es-CO'), Pagado.toLocaleString('es-CO'),
-      Datos.entidad || 'Efectivo', Datos.referencia || '-', Saldo.toLocaleString('es-CO')
-    ]);
+    Notificaradministradorwhatsapp(`${Resumenadmin}${AvisoNequi}`);
   }
 
   try {
@@ -110,17 +108,18 @@ function Enviarrecordatoriocheckout() {
   const Ahora = new Date(), Horaactual = parseInt(Utilities.formatDate(Ahora, Parametrosistema.zonahoraria, 'HH'), 10);
   if (Horaactual !== Horacheckout - 1) { return; }
   const Hoytexto = Utilities.formatDate(Ahora, Parametrosistema.zonahoraria, 'yyyy-MM-dd');
-  const Filas = Hojareservas.getRange(2, 1, Hojareservas.getLastRow() - 1, 28).getValues();
+  const Filas = Hojareservas.getRange(2, 1, Hojareservas.getLastRow() - 1, 29).getValues();
   for (let I = 0; I < Filas.length; I++) {
-    if (String(Filas[I][15]) !== 'Confirmada' || Normalizarfecha(Filas[I][7]) !== Hoytexto) { continue; }
+    if (String(Filas[I][15]) !== 'Confirmada' || Normalizarfecha(Filas[I][7]) !== Hoytexto || Esseguidorgrupo(Filas[I])) { continue; }
     const Obs = String(Filas[I][23] || '');
     if (Obs.indexOf('Recordatorio checkout') !== -1) { continue; }
     const Destinowa = Obtenerdestinowhatsappreserva(Filas[I]);
     if (!Destinowa) { continue; }
-    const Nombre = Primernombre(Filas[I][2]) || 'huésped', Hab = String(Filas[I][5]).padStart(2, '0'), Horabonita = Formatearhoradoce(Horacheckout);
-    const Msg = `Buenos días, ${Nombre}. Desde la recepción de Hospedaje Nissi te recordamos que el check-out de tu habitación ${Hab} es hoy a las ${Horabonita}.\n\n` +
+    const Habs = Resumengrupo(Filas, Indicesgrupo(Filas, I)).habitaciones;
+    const Nombre = Primernombre(Filas[I][2]) || 'huésped', Hab = Habs.join(' y '), Horabonita = Formatearhoradoce(Horacheckout);
+    const Msg = `Buenos días, ${Nombre}. Desde la recepción de Hospedaje Nissi te recordamos que el check-out de ${Habs.length > 1 ? 'tus habitaciones' : 'tu habitación'} ${Hab} es hoy a las ${Horabonita}.\n\n` +
       `Si deseas quedarte más tiempo, respóndenos por este chat a qué hora piensas salir para hacer el ajuste. Cada hora adicional tiene un valor de $${Valorhora.toLocaleString('es-CO')} COP (puedes pagarlo por transferencia o en efectivo al salir).`;
-    Enviarmensajeinteligente(Destinowa, Msg, 'recordatorio_checkout', [Nombre, Hab, Horabonita, Valorhora.toLocaleString('es-CO')]);
+    Enviarmensajeinteligente(Destinowa, Msg);
     Hojareservas.getRange(I + 2, 24).setValue(Sanitizarcelda(Obs ? `${Obs} · Recordatorio checkout` : 'Recordatorio checkout', 140));
     Registrarbitacora('Checkout', 'Recordatorio1h', `Enviado a Hab ${Hab} (${Filas[I][0]})`);
   }
@@ -152,7 +151,7 @@ function Enviarinformecorreodiario() {
   const Diasemana = Diassemanacorreo[Number(Utilities.formatDate(Ahora, Datoscorreo.zonahoraria, 'u')) - 1];
   const Fechacorta = `${Utilities.formatDate(Ahora, Datoscorreo.zonahoraria, 'd')} de ${Mesescorreo[Number(Utilities.formatDate(Ahora, Datoscorreo.zonahoraria, 'M')) - 1]}`;
   const Textoconfirmadas = Confirmadas === 0 ? 'Aún no hay reservas confirmadas hoy.' : `${Confirmadas} reserva${Confirmadas === 1 ? '' : 's'} confirmada${Confirmadas === 1 ? '' : 's'} hoy.`;
-  const Html = Rellenarplantilla(Cargarplantilla('Informediario'), {
+  const Html = Rellenarplantilla(Cargarplantilla('apps-script/html/informe-diario.html'), {
     DIASEMANA: Diasemana, FECHACORTA: Fechacorta, HORAGENERADO: Utilities.formatDate(Ahora, Datoscorreo.zonahoraria, 'HH:mm'),
     RECAUDO: Formatearpesos(Recaudo), TEXTOCONFIRMADAS: Textoconfirmadas, OCUPADAS: Ocupadas, TOTALHAB: Totalhab,
     PORCENTAJE: Porcentaje, LLEGADAS: Llegadas.length, SALIDAS: Salidas.length, PENDIENTES: Pendientes, NUEVOSUSUARIOS: Nuevosusuarios
@@ -210,7 +209,7 @@ function Probarinformediario() { Enviarinformecorreodiario(); }
 function Enviarcorreocontactopendiente(Datos) {
   const Credenciales = Obtenercredenciales();
   if (!Credenciales.correoadmin || MailApp.getRemainingDailyQuota() <= Datoscorreo.reservacuotacorreo) { return; }
-  const Html = Rellenarplantilla(Cargarplantilla('Correocontactopendiente'), {
+  const Html = Rellenarplantilla(Cargarplantilla('apps-script/html/correo-contacto-pendiente.html'), {
     NOMBRE: Datos.nombre || 'Cliente', CELULAR: Datos.numerocomando || Datos.celular || '-', CODIGO: Datos.codigo || 'SIN-CODIGO',
     FECHA: Formatearfechahora(new Date()).slice(0, 16), MOTIVO: Datos.motivo || 'Atención con recepción',
     RESUMEN: Datos.resumen || 'El cliente solicitó hablar con un administrador y esperó 15 minutos sin respuesta.',
@@ -238,9 +237,9 @@ function Revisarllegadasclientes() {
   const Cred = Obtenercredenciales(), Ahorams = Date.now(), Zona = Parametrosistema.zonahoraria;
   const Hoy = Utilities.formatDate(new Date(Ahorams), Zona, 'yyyy-MM-dd');
   const Ayer = Utilities.formatDate(new Date(Ahorams - 86400000), Zona, 'yyyy-MM-dd');
-  const Filas = Hojares.getRange(2, 1, Hojares.getLastRow() - 1, 28).getValues();
+  const Filas = Hojares.getRange(2, 1, Hojares.getLastRow() - 1, 29).getValues();
   for (let I = 0; I < Filas.length; I++) {
-    if (String(Filas[I][15]) !== 'Confirmada') { continue; }
+    if (String(Filas[I][15]) !== 'Confirmada' || Esseguidorgrupo(Filas[I])) { continue; }
     const Lleg = Normalizarfecha(Filas[I][6]);
     if (Lleg !== Hoy && Lleg !== Ayer) { continue; }
     const Tlleg = Parsearfechahorallegada(Lleg, Filas[I][10]);
@@ -249,7 +248,8 @@ function Revisarllegadasclientes() {
     if (String(Filas[I][16]) === 'Recepcion' && Regms && (Tlleg - Regms) < 15 * 60000) { continue; }
     const Cod = String(Filas[I][0]), Est = Leerestadollegada(Cod);
     if (Est.ok) { continue; }
-    const Dest = Obtenerdestinowhatsappreserva(Filas[I]), Hab = String(Filas[I][5]).padStart(2, '0');
+    const Habs = Resumengrupo(Filas, Indicesgrupo(Filas, I)).habitaciones;
+    const Dest = Obtenerdestinowhatsappreserva(Filas[I]), Hab = Habs.join(' y ');
     if (!Dest) { continue; }
     const Nom = Primernombre(Filas[I][2]) || String(Filas[I][2] || 'huésped');
     const Horatxt = Filas[I][10] instanceof Date ? Utilities.formatDate(Filas[I][10], Zona, 'h:mm a') : String(Filas[I][10] || '');
@@ -267,7 +267,7 @@ function Revisarllegadasclientes() {
     }
     if (Diff >= 15 && Diff <= 120 && !Est.a15) {
       const Numcmd = Obtenercelularlegiblereserva(Filas[I]);
-      Enviarmensajeinteligente(Cred.celularadmin, `Alerta de llegada sin confirmar · ${Cod}\nHuésped: ${Filas[I][2]} (${Numcmd})\nHabitación: ${Hab} · Hora prevista: ${Horatxt}\nHan pasado 15 min y el cliente no ha confirmado si ya está en la habitación. Verifica si está ocupada o si se debe liberar:\n- Contactar: abrir canal con ${Numcmd}\n- Liberar si quedó lista: Habilitar la habitacion ${Hab}`, '', []);
+      Enviarmensajeinteligente(Cred.celularadmin, `Alerta de llegada sin confirmar · ${Cod}\nHuésped: ${Filas[I][2]} (${Numcmd})\nHabitación: ${Hab} · Hora prevista: ${Horatxt}\nHan pasado 15 min y el cliente no ha confirmado si ya está en la habitación. Verifica si está ocupada o si se debe liberar:\n- Contactar: abrir canal con ${Numcmd}\n${Habs.map(function(H) { return `- Liberar si quedó lista: Habilitar la habitacion ${H}`; }).join('\n')}`);
       Est.a15 = 1; Cambio = true;
     }
     if (Cambio) { Guardarestadollegada(Cod, Est); }
@@ -275,6 +275,7 @@ function Revisarllegadasclientes() {
 }
 
 function Revisarcanales() {
+  try { Revisarventanaadmin(); } catch (Ev) { Registrarbitacora('WhatsApp', 'ErrorVentanaAdmin', String(Ev)); }
   Revisarllegadasclientes();
   const Hojaconv = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Conversaciones');
   if (!Hojaconv || Hojaconv.getLastRow() < 2) { return; }
@@ -283,7 +284,7 @@ function Revisarcanales() {
   if (!Filas.some(function(F) { return F[2] === 'PendienteAdmin' || F[2] === 'Canal' || F[2] === 'PostCanal'; })) { return; }
 
   const Cfg = Leerconfiguracionhoja(), Cred = Obtenercredenciales(), Hojares = Obtenerhojareservas(), Ahorams = Date.now();
-  const Limcli = Number(Cfg.MINUTOSRECORDATORIOCLIENTE || 2), Limesp = Number(Cfg.MINUTOSESPERAADMIN || 15);
+  const Limcli = Number(Cfg.MINUTOSRECORDATORIOCLIENTE || 3), Limesp = Number(Cfg.MINUTOSESPERAADMIN || 15);
   const Limadm = Number(Cfg.MINUTOSRECORDATORIOCANAL || 5), Liminact = Number(Cfg.MINUTOSINACTIVIDADCANAL || 15), Limpost = Number(Cfg.MINUTOSCIERREPOSTCANAL || 15);
   let Cerronalguno = false;
 
@@ -331,21 +332,20 @@ function Revisarcanales() {
       const Ctx = Buscarcontextoreserva(Hojares, Codres, Cel), Motivo = String(Filas[C][11] || 'Solicitud de atención con recepción'), Resumen = String(Filas[C][12] || Ctx.obs || 'Cliente en espera de respuesta del administrador.'), Cmdabrir = `abrir canal con ${Numerocmd}`;
       if (!Adminocupado) {
         const Rep = `Contacto pendiente (${Codres})\nCliente: ${Nombre} (${Numerocmd})\nHabitación: ${Ctx.habitacion} · ${Ctx.fechasestadia} (${Ctx.personas})\nRequerimiento: ${Motivo}\nResumen: ${Resumen}\n\nPara contactar al cliente, puedes abrir canal desde tu WhatsApp de administrador en el chat de Hospedaje Nissi escribiendo exactamente:\n${Cmdabrir}`;
-        Guardarmapeomensajecanal(Enviarmensajeinteligente(Cred.celularadmin, Rep, 'canal_efectivo_admin', [Codres, Nombre]), Cel, Codres, 'sistema->admin');
+        Guardarmapeomensajecanal(Enviarmensajeinteligente(Cred.celularadmin, Rep, false), Cel, Codres, 'sistema->admin');
       }
       try { Enviarcorreocontactopendiente({ nombre: Nombre, celular: Cel, numerocomando: Numerocmd, codigo: Codres, motivo: Motivo, resumen: Resumen, habitacion: Ctx.habitacion, fechasestadia: Ctx.fechasestadia, personas: Ctx.personas, comandoabrir: Cmdabrir }); } catch (Ec) { Registrarbitacora('Correos', 'ErrorContactoPendiente', String(Ec)); }
       Actualizarconversacion(Cel, { modo: 'PendienteContacto', aperturacanal: '', avisodemoracanal: Adminocupado ? 'PENDIENTE_AVISO_ADMIN' : 'TIMEOUT_15M', idinteraccionia: '' });
       Registrarbitacora('Canal', 'TimeoutAdmin15m', `${Nombre} (${Numerocmd}) pasó a PendienteContacto (Hab: ${Resrest.estadofinal || 'N/A'}).`);
       continue;
     }
-    const Ultreccli = Filas[C][10] ? new Date(Filas[C][10]).getTime() : Aperturams;
-    if ((Ahorams - Ultreccli) / 60000 >= Limcli) {
+    if (String(Filas[C][7] || '') !== 'RECORDATORIO_ENVIADO' && Minabierto >= Limcli) {
       Enviarmensajewhatsapp(Cel, Adminocupado ? `Por favor espera en el chat; el administrador sigue atendiendo a otro huésped (tienes el turno #${Turno}). Apenas finalice le llegará el aviso para atenderte.` : 'Por favor espera en el chat, seguimos buscando a un administrador disponible para atenderte.');
-      Actualizarconversacion(Cel, { ultimorecordatoriocliente: Formatearfechahora(new Date()) });
+      Actualizarconversacion(Cel, { ultimorecordatoriocliente: Formatearfechahora(new Date()), avisodemoracanal: 'RECORDATORIO_ENVIADO' });
     }
     const Ultrecadm = Filas[C][8] ? new Date(Filas[C][8]).getTime() : Aperturams;
     if (!Adminocupado && (Ahorams - Ultrecadm) / 60000 >= Limadm) {
-      Guardarmapeomensajecanal(Enviarmensajeinteligente(Cred.celularadmin, `Recordatorio: "${Nombre}" (${Codres} · ${Numerocmd}) lleva ${Math.round(Minabierto)} min esperando. Responde SI o escribe: abrir canal con ${Numerocmd}`, 'canal_efectivo_admin', []), Cel, Codres, 'sistema->admin');
+      Guardarmapeomensajecanal(Enviarmensajeinteligente(Cred.celularadmin, `Recordatorio: "${Nombre}" (${Codres} · ${Numerocmd}) lleva ${Math.round(Minabierto)} min esperando. Responde SI o escribe: abrir canal con ${Numerocmd}`, false), Cel, Codres, 'sistema->admin');
       Actualizarconversacion(Cel, { ultimorecordatorioadmin: Formatearfechahora(new Date()) });
     }
   }

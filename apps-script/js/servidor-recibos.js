@@ -1,3 +1,4 @@
+// servidor-recibos.js - arma el recibo de caja en pdf y saca datos del rut
 // Generación de Recibo de Caja en PDF, lectura automática de RUT (PDF/imagen) y envío por WhatsApp/Correo
 
 function Generarnumerorecibocaja() {
@@ -87,7 +88,15 @@ function Analizarcomprobanteimagen(Idimagenwhatsapp) {
   const Solicitudgemini = {
     model: Parametrosistema.modeloia,
     input: [
-      { type: 'text', text: 'Analiza esta captura de pantalla de un comprobante de pago en Colombia (Nequi o transferencia bancaria a Nequi). Extrae exactamente en formato JSON sin bloques markdown: {"escomprobante": true/false, "monto": numero en pesos sin puntos ni decimales, "referencia": "numero de comprobante o referencia", "entidad": "Nequi/Bancolombia/Otro", "fecha": "YYYY-MM-DD HH:mm", "nombredestino": "nombre exacto del destinatario o producto destino", "numerodestino": "numero Nequi o celular destino solo digitos"}.' },
+      { type: 'text', text:
+        'Analiza esta captura de un comprobante de pago en Colombia. Puede venir de la app Nequi ("Envío Realizado", con los campos Para, ¿Cuánto?, Número Nequi, Fecha y Referencia) ' +
+        'o de una transferencia desde Bancolombia u otro banco hacia Nequi ("Transferencia exitosa", con Comprobante No., Valor de la transferencia, Producto destino y Producto origen). ' +
+        'Responde solo con este JSON, sin bloques markdown: {"escomprobante": true/false, "monto": numero, "referencia": "texto", "entidad": "Nequi/Bancolombia/Otro", "fecha": "YYYY-MM-DD HH:mm", "nombredestino": "texto", "numerodestino": "solo digitos"}. ' +
+        'Reglas: monto es el valor enviado en pesos como entero ("$ 55.000,00" es 55000). ' +
+        'referencia es el campo Referencia en Nequi (ej. M28324843) o el número de Comprobante No. en bancos. ' +
+        'fecha va en 24 horas: 09:15 p. m. es 21:15 y 08:51 a. m. es 08:51; los meses en español o abreviados (Nov) se convierten a número. ' +
+        'nombredestino y numerodestino son siempre de quien recibe el dinero (Para y Número Nequi en Nequi, Producto destino en bancos), nunca de la cuenta de origen. ' +
+        'entidad es Nequi si la captura es de la app Nequi, o el banco desde el que se hizo la transferencia. Si la imagen no es un comprobante de pago, escomprobante es false.' },
       { type: 'image', data: Bytesbase, mime_type: Tipomime }
     ]
   };
@@ -174,10 +183,10 @@ function Buscarreservaconfirmadacliente(Celularcliente, Codigoreserva) {
   const Hoja = Obtenerhojareservas();
   if (!Hoja || Hoja.getLastRow() < 2) { return null; }
   const Celularlimpio = Normalizaridwhatsapp(Celularcliente);
-  const Filas = Hoja.getRange(2, 1, Hoja.getLastRow() - 1, 28).getValues();
+  const Filas = Hoja.getRange(2, 1, Hoja.getLastRow() - 1, 29).getValues();
   for (let I = Filas.length - 1; I >= 0; I--) {
-    if (Coincidereservacliente(Filas[I], Codigoreserva, Celularlimpio) && String(Filas[I][15]) === 'Confirmada') {
-      return { indice: I + 2, fila: Filas[I], hoja: Hoja };
+    if (Coincidereservacliente(Filas[I], Codigoreserva, Celularlimpio) && String(Filas[I][15]) === 'Confirmada' && !Esseguidorgrupo(Filas[I])) {
+      return { indice: I + 2, fila: Filas[I], hoja: Hoja, miembros: Indicesgrupo(Filas, I).map(function(J) { return Filas[J]; }) };
     }
   }
   return null;
@@ -189,7 +198,7 @@ function Construirhtmlrecibocaja(Datosrecibo) {
     Bloques.PARQUEO = `<div>${Escaparhtmlservidor(Datosrecibo.detalleparqueo)}</div>`;
     Bloques.OBSPARQUEO = `<div>${Escaparhtmlservidor(Datosrecibo.observacionparqueo)}</div>`;
   }
-  return Rellenarplantilla(Cargarplantilla('Recibocaja'), {
+  return Rellenarplantilla(Cargarplantilla('apps-script/html/recibo-caja.html'), {
     NUMERORECIBO: Datosrecibo.numerorecibo,
     FECHARECIBO: Datosrecibo.fecharecibo,
     TOTALFORMATO: Datosrecibo.totalformato,
@@ -234,12 +243,14 @@ function Emitirrecibocaja(Celularcliente, Parametros) {
     return { exito: false, mensaje: 'Faltan datos del titular (nombre, documento, dirección, ciudad o teléfono) para generar el recibo.' };
   }
 
+  const Miembros = Encontrado.miembros && Encontrado.miembros.length ? Encontrado.miembros : [Fila];
+  const Esgrupo = Miembros.length > 1;
   const Noches = Math.max(1, Number(Fila[8] || 1));
-  const Hab = String(Fila[5] || '01').padStart(2, '0');
+  const Hab = Miembros.map(function(M) { return String(M[5] || '01').padStart(2, '0'); }).join(', ');
   const Llegada = Normalizarfecha(Fila[6]);
   const Salida = Normalizarfecha(Fila[7]);
-  const Total = Number(Fila[11] || 0);
-  const Pagado = Number(Fila[12] || 0);
+  const Total = Miembros.reduce(function(S, M) { return S + Number(M[11] || 0); }, 0);
+  const Pagado = Miembros.reduce(function(S, M) { return S + Number(M[12] || 0); }, 0);
   const Valorrecibo = Pagado > 0 ? Pagado : Total;
   const Tarifanoche = Math.round(Valorrecibo / Noches);
   const Mediopago = String(Fila[18] || Fila[14] || 'Efectivo').trim();
@@ -266,14 +277,14 @@ function Emitirrecibocaja(Celularcliente, Parametros) {
     conceptoresumen: Tieneparqueadero
       ? `Hospedaje – ${Noches} noche${Noches > 1 ? 's' : ''} y parqueadero (incluido en el valor pagado)`
       : `Hospedaje – ${Noches} noche${Noches > 1 ? 's' : ''}`,
-    detalleconcepto: `Valor habitación: $${Formatearpesos(Tarifanoche)} × Noches facturadas: ${Noches} = $${Formatearpesos(Valorrecibo)}${Tieneparqueadero ? '' : ` · TOTAL: $${Formatearpesos(Valorrecibo)}`}`,
+    detalleconcepto: `${Esgrupo ? `Valor habitaciones ${Hab} por noche` : 'Valor habitación'}: $${Formatearpesos(Tarifanoche)} × Noches facturadas: ${Noches} = $${Formatearpesos(Valorrecibo)}${Tieneparqueadero ? '' : ` · TOTAL: $${Formatearpesos(Valorrecibo)}`}`,
     detalleparqueo: Tieneparqueadero ? `Parqueadero (${Parqueotexto}): Incluido en el valor pagado · TOTAL: $${Formatearpesos(Valorrecibo)}` : '',
     valorletras: Numeroaletraspesos(Valorrecibo),
     valorbanco: (Esnequi || Esmixto) ? `$ ${Formatearpesosrecibo(Valorrecibo)}` : '',
     valorefectivo: (!Esnequi && !Esmixto) ? `$ ${Formatearpesosrecibo(Valorrecibo)}` : '',
     cuentabanco: Cuentabanco,
     formapago: Mediopago.toLowerCase(),
-    lineaobservacion: `Reserva ${Codigo} · Habitación ${Hab} · ${Llegada} al ${Salida}.${(Esmixto && Total > Pagado) ? ` Abono Nequi: $${Formatearpesos(Pagado)} · Saldo en efectivo al llegar: $${Formatearpesos(Total - Pagado)}.` : ''}`,
+    lineaobservacion: `Reserva ${Codigo} · ${Esgrupo ? 'Habitaciones' : 'Habitación'} ${Hab} · ${Llegada} al ${Salida}.${(Esmixto && Total > Pagado) ? ` Abono Nequi: $${Formatearpesos(Pagado)} · Saldo en efectivo al llegar: $${Formatearpesos(Total - Pagado)}.` : ''}`,
     observacionparqueo: Tieneparqueadero ? `Parqueadero (${Parqueotexto}): en el valor pagado ya está incluido el costo de parqueadero.` : '',
     correocliente: Correocliente
   };
@@ -307,7 +318,7 @@ function Emitirrecibocaja(Celularcliente, Parametros) {
     `Recibo N°: ${Numerorecibo}\nTitular: ${Nombretitular} (${Documentotitular})\n` +
     `Valor: $${Formatearpesos(Valorrecibo)} COP\nEnviado al cliente por: ${Canalesusados}`;
   if (Cred.celularadmin) {
-    Enviarmensajeinteligente(Cred.celularadmin, MensajeAdmin, '', []);
+    Enviarmensajeinteligente(Cred.celularadmin, MensajeAdmin);
   }
   if (Cred.correoadmin && MailApp.getRemainingDailyQuota() > 1) {
     MailApp.sendEmail({

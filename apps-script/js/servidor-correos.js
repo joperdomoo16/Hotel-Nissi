@@ -1,5 +1,6 @@
+// servidor-correos.js - plantillas html y envios de correo para cuentas web
 // Servidor de correos en Google Apps Script para Hospedaje Nissi: bienvenida, informe diario y recuperacion de contraseña
-// Las plantillas viven como archivos HTML dentro del proyecto de Apps Script: Correobienvenida, Informediario y Correorecuperacion
+// Las plantillas HTML residen localmente en apps-script/html/ y como archivos HTML dentro de Google Apps Script
 
 const Datoscorreo = {
   remitente: 'Hospedaje Nissi',
@@ -21,9 +22,29 @@ const Fuenteserif = "'Newsreader',Georgia,'Times New Roman',serif";
 
 // Utilidades de plantillas
 
-// Lee el HTML crudo de un archivo del proyecto de Apps Script
-function Cargarplantilla(Nombrearchivo) {
-  return HtmlService.createTemplateFromFile(Nombrearchivo).getRawContent();
+const Aliasplantillas = {
+  'correo-bienvenida': 'Correobienvenida',
+  'correo-contacto-pendiente': 'Correocontactopendiente',
+  'correo-recuperacion': 'Correorecuperacion',
+  'correo-reserva-confirmada': 'Correoreservaconfirmada',
+  'informe-diario': 'Informediario',
+  'recibo-caja': 'Recibocaja'
+};
+
+// Lee el HTML crudo de una plantilla ubicada en apps-script/html/ (compatible con Apps Script plano, clasp y nombres previos)
+function Cargarplantilla(Rutaarchivo) {
+  const Limpio = String(Rutaarchivo || '').replace(/\.html$/i, '');
+  const Nombrebase = Limpio.replace(/^apps-script\/html\//i, '').replace(/^correos\//i, '');
+  const Candidatos = [Nombrebase, `html/${Nombrebase}`, Aliasplantillas[Nombrebase]].filter(Boolean);
+  let Ultimoerror = null;
+  for (let I = 0; I < Candidatos.length; I++) {
+    try {
+      return HtmlService.createTemplateFromFile(Candidatos[I]).getRawContent();
+    } catch (E) {
+      Ultimoerror = E;
+    }
+  }
+  throw Ultimoerror || new Error(`Plantilla no encontrada: ${Rutaarchivo}`);
 }
 
 // Reemplaza {{CLAVE}} con texto escapado y los bloques <!--INICIO:X--> ... <!--FIN:X--> con HTML generado
@@ -221,7 +242,7 @@ function Enviarcorreobienvenida(Usuario) {
   const Enlacewhatsapp = Construirenlacewhatsappservidor('Hola Hospedaje Nissi, quiero reservar una habitación.');
 
   const Html = Rellenarplantilla(
-    Cargarplantilla('Correobienvenida'),
+    Cargarplantilla('apps-script/html/correo-bienvenida.html'),
     {
       NOMBRE: Nombre,
       CORREO: Usuario.correo,
@@ -263,19 +284,19 @@ function Probarcorreobienvenida() {
   Registrarbitacora('Correos', 'PruebaBienvenida', 'Correo de bienvenida de prueba enviado.');
 }
 
-// El informe diario y los correos de reserva confirmada viven en Servidornotificaciones.gs
+// El informe diario y los correos de reserva confirmada viven en servidor-notificaciones.gs
 
 // Recuperacion de contraseña enviada por el servidor
-// Solo se usa si en js/Datosinicial.js activas recuperacionporservidor: true
+// Solo se usa si en js/datos-inicial.js activas recuperacionporservidor: true
 // Requiere permisos adicionales en el proyecto de Firebase (ver README, seccion Recuperar contraseña)
 
-// Cambia la pagina generica de Firebase por la pagina propia Recuperarclave.html conservando el codigo de seguridad
+// Cambia la pagina generica de Firebase por la pagina propia recuperar-clave.html conservando el codigo de seguridad
 function Construirenlacerecuperacion(Enlacefirebase) {
   const Coincidencia = String(Enlacefirebase || '').match(/[?&]oobCode=([^&#]+)/);
   if (!Coincidencia) {
     return Enlacefirebase;
   }
-  return `${Datoscorreo.urlsitio}/Recuperarclave.html?mode=resetPassword&oobCode=${Coincidencia[1]}`;
+  return `${Datoscorreo.urlsitio}/recuperar-clave.html?mode=resetPassword&oobCode=${Coincidencia[1]}`;
 }
 
 function Procesarrecuperacionclave(Correo) {
@@ -328,7 +349,7 @@ function Procesarrecuperacionclave(Correo) {
   Cache.put(Clavecache, '1', 600);
 
   const Enlace = Construirenlacerecuperacion(Datos.oobLink);
-  const Html = Cargarplantilla('Correorecuperacion')
+  const Html = Cargarplantilla('apps-script/html/correo-recuperacion.html')
     .replace(/%LINK%/g, function() { return Escaparhtmlservidor(Enlace); })
     .replace(/%EMAIL%/g, function() { return Escaparhtmlservidor(Correolimpio); });
 
