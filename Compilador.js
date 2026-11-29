@@ -1,4 +1,4 @@
-// Genera la carpeta dist/ sin comentarios ni scripts del lado servidor
+// Genera la carpeta dist/ únicamente con activos frontend (ignora por completo apps-script/)
 
 const fs = require('fs');
 const path = require('path');
@@ -48,6 +48,9 @@ function Copiardirectorio(Origen, Destino) {
   const Entradas = fs.readdirSync(Origen, { withFileTypes: true });
 
   Entradas.forEach(function(Entrada) {
+    if (Entrada.name === 'apps-script') {
+      return;
+    }
     const Rutaorigen = path.join(Origen, Entrada.name);
     const Rutadestino = path.join(Destino, Entrada.name);
 
@@ -81,7 +84,7 @@ function Procesardirectoriojs() {
 
   const Archivos = fs.readdirSync(Carpetajs);
   Archivos.forEach(function(Nombrearchivo) {
-    if (Nombrearchivo.endsWith('.js') && !Nombrearchivo.startsWith('Servidor')) {
+    if (Nombrearchivo.endsWith('.js')) {
       const Contenidooriginal = fs.readFileSync(path.join(Carpetajs, Nombrearchivo), 'utf8');
       const Contenidolimpio = Limpiarcomentariosjs(Contenidooriginal);
       fs.writeFileSync(path.join(Destinojs, Nombrearchivo), Contenidolimpio, 'utf8');
@@ -90,7 +93,7 @@ function Procesardirectoriojs() {
 }
 
 function Procesararchivoshtml() {
-  const Paginas = ['index.html', 'Administracion.html', 'Recuperarclave.html', 'Privacidad.html'];
+  const Paginas = ['index.html', 'administracion.html', 'recuperar-clave.html', 'privacidad.html'];
   Paginas.forEach(function(Nombrepagina) {
     const Rutapagina = path.join(Carpetaraiz, Nombrepagina);
     if (fs.existsSync(Rutapagina)) {

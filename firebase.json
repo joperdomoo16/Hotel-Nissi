@@ -3,11 +3,12 @@
     "site": "hospedaje-nissi-mingueo",
     "public": "dist",
     "predeploy": [
-      "node Compilador.js"
+      "node compilador.js"
     ],
     "ignore": [
       "firebase.json",
       ".firebaserc",
+      "apps-script/**",
       "**/.*",
       "**/node_modules/**"
     ],

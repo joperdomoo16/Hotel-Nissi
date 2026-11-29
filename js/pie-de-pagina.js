@@ -48,7 +48,7 @@ function Renderizarpiedepagina() {
             </li>
             <li><a class="js-wa js-wa-num" href="https://wa.me/573123757015" target="_blank" rel="noopener">+57 312 375 7015</a></li>
             <li><a href="mailto:hospedajenissiguajira@gmail.com">hospedajenissiguajira@gmail.com</a></li>
-            <li><small><a href="Administracion.html" class="link-discreto-admin">Recepción</a> 24 horas</small></li>
+            <li><small><a href="administracion.html" class="link-discreto-admin">Recepción</a> 24 horas</small></li>
           </ul>
         </nav>
       </div>
@@ -70,8 +70,8 @@ function Renderizarpiedepagina() {
     <div class="footer__bar">
       <span>© 2026 Hospedaje Nissi</span>
       <nav class="footer__legal" aria-label="Información legal">
-        <a href="Privacidad.html">Política de privacidad</a>
-        <a href="Privacidad.html#condiciones">Condiciones del servicio</a>
+        <a href="privacidad.html">Política de privacidad</a>
+        <a href="privacidad.html#condiciones">Condiciones del servicio</a>
       </nav>
       <span>Santa Marta · Palomino · Riohacha</span>
       <a href="#inicio">Volver arriba <span>↑</span></a>
