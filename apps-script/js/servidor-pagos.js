@@ -41,11 +41,14 @@ function Validardestinatariocomprobante(Datos, Config, Reserva) {
 }
 
 function Registrarenesperahabitacion(Celularcliente, Numerohabitacion, Fechallegada, Fechasalida, Cantidadhuespedes, Camasseparadas) {
-  const Hab = String(Numerohabitacion || '01').padStart(2, '0'), Cel = Normalizaridwhatsapp(Celularcliente);
-  if (!Cel) { return { exito: false }; }
+  const Hab = String(Numerohabitacion || '').padStart(2, '0'), Cel = Normalizaridwhatsapp(Celularcliente);
+  const Personas = parseInt(Cantidadhuespedes, 10);
+  if (!Cel || !Numerohabitacion || !Eshabitacionhabilitada(Hab) || !(Personas >= 1)) {
+    return { exito: false, mensaje: 'Faltan la habitación elegida o la cantidad confirmada de huéspedes para anotar en espera.' };
+  }
   PropertiesService.getScriptProperties().setProperty(`ESPERA_HAB_${Hab}`, JSON.stringify({
     celular: Cel, llegada: String(Fechallegada || ''), salida: String(Fechasalida || ''),
-    huespedes: parseInt(Cantidadhuespedes || 1, 10), camasseparadas: Boolean(Camasseparadas), ts: Date.now()
+    huespedes: Personas, camasseparadas: Boolean(Camasseparadas), ts: Date.now()
   }));
   return { exito: true, habitacion: Hab, mensaje: `Listo, quedas anotado en espera prioritaria para la habitación ${Hab}.` };
 }

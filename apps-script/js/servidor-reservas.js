@@ -279,9 +279,15 @@ function Apartarhabitacion(Celularcliente, Numerohabitacion, Fechallegada, Fecha
     const Hojareservas = Obtenerhojareservas();
     const Hojahabitaciones = Libro.getSheetByName('Habitaciones');
     const Config = Leerconfiguracionhoja();
-    const Numerohab = String(Numerohabitacion || '01').padStart(2, '0');
+    const Numerohab = String(Numerohabitacion || '').padStart(2, '0');
     const Celularlimpio = Normalizaridwhatsapp(Celularcliente);
-    const Personas = parseInt(Cantidadhuespedes || 1, 10);
+    const Personas = parseInt(Cantidadhuespedes, 10);
+    if (!Numerohabitacion || !Eshabitacionhabilitada(Numerohab)) {
+      return { exito: false, mensaje: 'Indica el número exacto de habitación elegida por el cliente (01, 02, 04, 05 o 06).' };
+    }
+    if (!(Personas >= 1) || !Esfechaisovalida(Fechallegada) || !Esfechaisovalida(Fechasalida) || Fechasalida <= Fechallegada) {
+      return { exito: false, mensaje: 'Se requiere cantidad exacta de personas y fechas válidas de llegada y salida para apartar.' };
+    }
 
     if (Personas > 3) {
       return { exito: false, requiereadmin: true, mensaje: 'Una habitación admite máximo 3 personas. Para 4 o más usa Sugeriralternativas y luego Apartaropcion con la opción que acepte el cliente.' };

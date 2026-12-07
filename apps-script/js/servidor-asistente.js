@@ -36,57 +36,64 @@ function Obtenerherramientasia() {
     Crearherramientaia('Guardarnombrecliente', 'Guarda el nombre (o nombre y apellido) del cliente apenas se presente para recordarlo en toda la conversación.', {
       nombre: { type: 'string', description: 'Nombre o nombre y apellido tal como lo indicó el cliente' }
     }, ['nombre']),
-    Crearherramientaia('Consultardisponibilidad', 'Lee qué habitaciones están libres en Google Sheets y calcula la tarifa por cantidad de personas.', {
-      fechallegada: { type: 'string', description: 'Fecha de llegada YYYY-MM-DD' },
-      fechasalida: { type: 'string', description: 'Fecha de salida YYYY-MM-DD' },
-      cantidadhuespedes: { type: 'integer', description: 'Número de personas (1 a 3)' },
+    Crearherramientaia('Consultardisponibilidad', 'Lee qué habitaciones están libres en Google Sheets y calcula la tarifa exacta SOLO cuando el cliente ya indicó explícitamente cuántas personas se hospedarán y las fechas de llegada y salida (o número de noches).', {
+      fechallegada: { type: 'string', description: 'Fecha de llegada YYYY-MM-DD dicha por el cliente' },
+      fechasalida: { type: 'string', description: 'Fecha de salida YYYY-MM-DD calculada según las noches o fecha de salida dichas por el cliente' },
+      cantidadhuespedes: { type: 'integer', description: 'Número exacto de personas (1 a 3) dicho explícitamente por el cliente. Prohibido poner 1 por defecto si habló en singular sin decir cuántos son.' },
+      huespedesdichos: { type: 'boolean', description: 'True SOLO si el cliente ya mencionó explícitamente cuántas personas se hospedarán (ej. "para 1", "vengo solo", "somos 2"). False si solo dijo "busco una habitación" sin cantidad.' },
+      salidadicha: { type: 'boolean', description: 'True SOLO si el cliente ya indicó fecha de salida o cuántas noches se queda (ej. "1 noche", "hasta mañana", "del 5 al 7"). False si solo dijo "para esta noche" o "para mañana" sin decir cuántas noches.' },
       camasseparadas: { type: 'boolean', description: 'True si son 2 personas y desean camas separadas' }
-    }, ['fechallegada', 'fechasalida']),
-    Crearherramientaia('Apartarhabitacion', 'Aparta automáticamente la habitación elegida con su tarifa calculada por persona y uso de camas.', {
-      habitacion: { type: 'string', description: 'Número de habitación disponible (01, 02, 04, 05 o 06)' },
+    }, ['fechallegada', 'fechasalida', 'cantidadhuespedes', 'huespedesdichos', 'salidadicha']),
+    Crearherramientaia('Apartarhabitacion', 'Aparta la habitación que el cliente eligió explícitamente con su tarifa calculada por persona y acomodación de camas.', {
+      habitacion: { type: 'string', description: 'Número de habitación elegida por el cliente (01, 02, 04, 05 o 06). Prohibido elegirla por él.' },
       fechallegada: { type: 'string', description: 'Fecha de llegada YYYY-MM-DD' }, fechasalida: { type: 'string', description: 'Fecha de salida YYYY-MM-DD' },
-      cantidadhuespedes: { type: 'integer', description: 'Cantidad de huéspedes (1 a 3)' }, camasseparadas: { type: 'boolean', description: 'True si son 2 personas en camas individuales' }
-    }, ['habitacion', 'fechallegada', 'fechasalida']),
+      cantidadhuespedes: { type: 'integer', description: 'Cantidad confirmada de huéspedes (1 a 3)' },
+      camasseparadas: { type: 'boolean', description: 'Obligatorio true o false cuando son 2 personas en habs. 01, 02 o 06 (true = camas separadas $90.000, false = cama compartida $70.000)' }
+    }, ['habitacion', 'fechallegada', 'fechasalida', 'cantidadhuespedes']),
     Crearherramientaia('Registrarenesperahabitacion', 'Anota al huésped en espera si decide esperar unos minutos por una habitación recién apartada por otro cliente.', {
-      habitacion: { type: 'string', description: 'Número de habitación' }, fechallegada: { type: 'string', description: 'Fecha llegada YYYY-MM-DD' },
-      fechasalida: { type: 'string', description: 'Fecha salida YYYY-MM-DD' }, cantidadhuespedes: { type: 'integer', description: 'Número de personas' },
+      habitacion: { type: 'string', description: 'Número de habitación elegida' }, fechallegada: { type: 'string', description: 'Fecha llegada YYYY-MM-DD' },
+      fechasalida: { type: 'string', description: 'Fecha salida YYYY-MM-DD' }, cantidadhuespedes: { type: 'integer', description: 'Número confirmado de personas' },
       camasseparadas: { type: 'boolean', description: 'True si camas individuales' }
-    }, ['habitacion', 'fechallegada', 'fechasalida']),
+    }, ['habitacion', 'fechallegada', 'fechasalida', 'cantidadhuespedes']),
     Crearherramientaia('Liberarapartado', 'Libera la habitación apartada si el cliente desiste o cancela.', {
       codigo: { type: 'string', description: 'Código de la reserva (ej. NS-4K9A2B)' },
       motivo: { type: 'string', description: 'Motivo por el que libera' }
     }),
-    Crearherramientaia('Guardardatoshuesped', 'Guarda nombre y apellido, cédula colombiana válida, celular colombiano de 10 dígitos, hora de llegada y parqueadero en columnas separadas.', {
+    Crearherramientaia('Guardardatoshuesped', 'Guarda nombre y apellido, cédula colombiana válida, celular colombiano de 10 dígitos, hora de llegada y parqueadero cuando el cliente ya dio todos esos datos.', {
       codigo: { type: 'string', description: 'Código de reserva' },
       nombre: { type: 'string', description: 'Nombre y apellido completos (o solo el apellido si el primer nombre ya estaba guardado)' },
       cedula: { type: 'string', description: 'Cédula colombiana numérica: 6 a 8 dígitos, o 10 dígitos iniciando en 1' },
-      horallegada: { type: 'string', description: 'Hora estimada de llegada (ej. 8:00 p. m.)' },
+      horallegada: { type: 'string', description: 'Hora aproximada de llegada dicha por el cliente (ej. 8:00 p. m.). Prohibido enviar "Por confirmar".' },
       celularcontacto: { type: 'string', description: 'Celular colombiano de 10 dígitos iniciando en 3 (ej. 3001234567)' },
-      parqueadero: { type: 'string', description: 'No, o detalle de vehículos incluyendo pesados (ej. "Sí, 1 mula", "Sí, 1 carro")' }
-    }, ['nombre', 'cedula']),
+      parqueadero: { type: 'string', description: '"No" si confirmó que no trae vehículo, o detalle dicho por el cliente (ej. "Sí, 1 mula", "Sí, 1 carro"). Prohibido inventarlo.' }
+    }, ['nombre', 'cedula', 'horallegada', 'parqueadero']),
     Crearherramientaia('Enviardatospago', 'Devuelve la cuenta de Nequi y el valor exacto a transferir para Nequi o pago Mixto.', {
       codigo: { type: 'string', description: 'Código de la reserva apartada' },
       mediopago: { type: 'string', description: '"Nequi" o "Mixto"' },
-      montonequi: { type: 'number', description: 'Si es Mixto, pesos por Nequi' },
-      montoefectivo: { type: 'number', description: 'Si es Mixto, pesos en efectivo al llegar' },
+      montonequi: { type: 'number', description: 'Si es Mixto, pesos por Nequi dichos por el cliente' },
+      montoefectivo: { type: 'number', description: 'Si es Mixto, pesos en efectivo al llegar dichos por el cliente' },
       montobillete: { type: 'number', description: 'Si es Mixto, billete en efectivo (opcional)' }
-    }),
+    }, ['mediopago']),
     Crearherramientaia('Registrarcomprobante', 'Registra los datos de la captura de Nequi para confirmar la reserva y enviar el soporte al administrador.', {
       codigo: { type: 'string', description: 'Código de reserva' }, monto: { type: 'number', description: 'Monto en COP' },
       referencia: { type: 'string', description: 'Referencia o número de comprobante' }, entidad: { type: 'string', description: 'Nequi' }, fecha: { type: 'string', description: 'Fecha y hora' }
     }, ['monto', 'referencia']),
-    Crearherramientaia('Confirmarreservaefectivo', 'Confirma una reserva 100% en efectivo tras validar el monto/billete y confirmación del resumen.', {
-      codigo: { type: 'string', description: 'Código de la reserva apartada' }, montobillete: { type: 'number', description: 'Monto o billete con el que pagará en efectivo' }
-    }, ['montobillete']),
+    Crearherramientaia('Confirmarreservaefectivo', 'Confirma una reserva 100% en efectivo SOLO después de saber con qué billete/monto paga y de que el cliente haya confirmado el resumen completo.', {
+      codigo: { type: 'string', description: 'Código de la reserva apartada' },
+      montobillete: { type: 'number', description: 'Monto o billete exacto con el que el cliente indicó que pagará en efectivo' },
+      resumenconfirmado: { type: 'boolean', description: 'True SOLO si ya le mostraste el resumen completo y el cliente respondió que está correcto' }
+    }, ['montobillete', 'resumenconfirmado']),
     Crearherramientaia('Confirmarllegadahabitacion', 'Registra si el huésped confirmó que ya está en la habitación o informa un cambio en su hora de llegada.', {
       codigo: { type: 'string', description: 'Código de la reserva confirmada' }, yaenhabitacion: { type: 'boolean', description: 'True si ya llegó o está en la habitación' },
       nuevahorallegada: { type: 'string', description: 'Nueva hora estimada de llegada si informó retraso' }
     }, ['yaenhabitacion']),
-    Crearherramientaia('Sugeriralternativas', 'Calcula opciones cuando el grupo es de 4 o más personas (reparto en varias habitaciones con precio) o cuando no hay cupo en las fechas pedidas (fechas cercanas).', {
+    Crearherramientaia('Sugeriralternativas', 'Calcula opciones cuando el grupo confirmado es de 4 o más personas o cuando no hay cupo en las fechas confirmadas.', {
       fechallegada: { type: 'string', description: 'Fecha de llegada YYYY-MM-DD' },
       fechasalida: { type: 'string', description: 'Fecha de salida YYYY-MM-DD' },
-      cantidadhuespedes: { type: 'integer', description: 'Número total de personas' }
-    }, ['fechallegada', 'fechasalida', 'cantidadhuespedes']),
+      cantidadhuespedes: { type: 'integer', description: 'Número total de personas dicho explícitamente por el cliente' },
+      huespedesdichos: { type: 'boolean', description: 'True SOLO si el cliente ya indicó cuántas personas son en total' },
+      salidadicha: { type: 'boolean', description: 'True SOLO si el cliente ya indicó fecha de salida o cantidad de noches' }
+    }, ['fechallegada', 'fechasalida', 'cantidadhuespedes', 'huespedesdichos', 'salidadicha']),
     Crearherramientaia('Aplicarpagopendiente', 'Pasa el pago que el cliente ya hizo (cuando su habitación fue tomada por otro) a la nueva reserva que acabas de apartar. Úsala justo después de Apartarhabitacion o Apartaropcion, nunca pidas otro comprobante.', {
       codigo: { type: 'string', description: 'Código de la nueva reserva apartada' }
     }, ['codigo']),
@@ -113,8 +120,9 @@ function Obtenerherramientasia() {
       ciudadtitular: { type: 'string', description: 'Ciudad y departamento' },
       telefonotitular: { type: 'string', description: 'Teléfono de contacto' },
       correocliente: { type: 'string', description: 'Correo electrónico confirmado expresamente por el huésped' },
-      canalenvio: { type: 'string', description: '"whatsapp", "correo" o "ambos"' }
-    }, ['nombretitular', 'documentotitular', 'direcciontitular', 'ciudadtitular', 'telefonotitular', 'correocliente', 'canalenvio'])
+      correoconfirmado: { type: 'boolean', description: 'True SOLO si el huésped confirmó expresamente este correo (nunca uses el del RUT sin preguntarle primero)' },
+      canalenvio: { type: 'string', description: '"whatsapp", "correo" o "ambos" según lo que eligió el huésped' }
+    }, ['nombretitular', 'documentotitular', 'direcciontitular', 'ciudadtitular', 'telefonotitular', 'correocliente', 'correoconfirmado', 'canalenvio'])
   ];
 }
 
@@ -149,7 +157,51 @@ function Ejecutarherramientaia(nombre, args, cel) {
   return out;
 }
 
+function Validarargumentosia(nombre, args, cel) {
+  const a = args || {};
+  if (nombre === 'Consultardisponibilidad' || nombre === 'Sugeriralternativas') {
+    if (a.huespedesdichos !== true || !(parseInt(a.cantidadhuespedes, 10) >= 1)) {
+      return { exito: false, faltandatos: true, mensaje: 'El cliente aún no ha dicho cuántas personas se van a hospedar. No asumas que viene solo: pregúntale con calidez para cuántas personas busca habitación (y cuántas noches, si tampoco lo ha dicho).' };
+    }
+    if (a.salidadicha !== true || !Esfechaisovalida(a.fechallegada) || !Esfechaisovalida(a.fechasalida) || a.fechasalida <= a.fechallegada) {
+      return { exito: false, faltandatos: true, mensaje: 'Falta confirmar cuántas noches se quedará o la fecha exacta de salida. Pregúntale primero por cuántas noches o hasta qué fecha sería.' };
+    }
+  }
+  if (nombre === 'Apartarhabitacion' || nombre === 'Registrarenesperahabitacion') {
+    const hab = String(a.habitacion || '').padStart(2, '0');
+    const pers = parseInt(a.cantidadhuespedes, 10);
+    if (!Eshabitacionhabilitada(hab)) {
+      return { exito: false, faltandatos: true, mensaje: 'El cliente aún no ha elegido qué habitación desea. Muéstrale las disponibles y deja que él elija.' };
+    }
+    if (!(pers >= 1) || !Esfechaisovalida(a.fechallegada) || !Esfechaisovalida(a.fechasalida) || a.fechasalida <= a.fechallegada) {
+      return { exito: false, faltandatos: true, mensaje: 'Faltan fechas confirmadas (llegada y salida) o la cantidad exacta de huéspedes dicha por el cliente.' };
+    }
+    const pagoTarde = CacheService.getScriptCache().get(`PAGOTARDE_${Normalizaridwhatsapp(cel)}`);
+    if (nombre === 'Apartarhabitacion' && pers === 2 && Habitacionadmitecamasseparadas(hab) && typeof a.camasseparadas !== 'boolean' && !pagoTarde) {
+      return { exito: false, faltandatos: true, mensaje: `Para 2 personas en la habitación ${hab} pregunta primero si compartirán la cama principal ($70.000 la noche) o si prefieren camas separadas ($90.000 la noche) antes de apartarla.` };
+    }
+  }
+  if (nombre === 'Guardardatoshuesped') {
+    const hora = String(a.horallegada || '').trim(), parq = String(a.parqueadero || '').trim();
+    if (!hora || /^(por confirmar|por definir|pendiente|no especificad[oa]|n\/a)$/i.test(hora)) {
+      return { exito: false, errorcampo: 'horallegada', mensaje: 'Falta preguntar al cliente su hora aproximada de llegada antes de guardar los datos.' };
+    }
+    if (!parq || /^(por confirmar|por definir|pendiente|no especificad[oa]|n\/a)$/i.test(parq)) {
+      return { exito: false, errorcampo: 'parqueadero', mensaje: 'Falta preguntar al cliente si traerá vehículo para el parqueadero (o confirmar que no trae).' };
+    }
+  }
+  if (nombre === 'Confirmarreservaefectivo' && (a.resumenconfirmado !== true || !(Number(a.montobillete) > 0))) {
+    return { exito: false, faltandatos: true, mensaje: 'Antes de confirmar en efectivo debes preguntar con qué billete o monto pagará, enviarle el resumen completo y recibir su confirmación explícita.' };
+  }
+  if (nombre === 'Emitirrecibocaja' && (a.correoconfirmado !== true || !/^(whatsapp|correo|ambos)$/i.test(String(a.canalenvio || '').trim()))) {
+    return { exito: false, faltandatos: true, mensaje: 'Confirma primero con el cliente qué correo electrónico exacto usar (sin asumir el del RUT) y si prefiere recibir el PDF por WhatsApp, correo o ambos.' };
+  }
+  return null;
+}
+
 function Despacharherramientaia(nombre, args, cel) {
+  const bloqueo = Validarargumentosia(nombre, args, cel);
+  if (bloqueo) { return bloqueo; }
   if (nombre === 'Guardarnombrecliente') {
     const prev = Obtenerestadoconversacion(cel).nombre || '';
     const nom = Combinarnombreyapellido(prev, args.nombre);
@@ -218,14 +270,20 @@ REGLAS DE ESTILO EN WHATSAPP (OBLIGATORIO):
 - Si preguntan algo del hospedaje que no sabes, no lo inventes: dile que eso lo confirma el administrador y pregúntale si quiere que lo comuniques (categoria pregunta).
 TARIFAS, HABITACIONES Y PARQUEADERO:
 - Todas las habitaciones incluyen aire acondicionado, Wi-Fi, TV y parqueadero gratis. Nunca ofrezcas la habitación 03 (está en rediseño).
+- Capacidad y camas por habitación: 01 y 02 son triples (1 cama queen y 1 sencilla, hasta 3 personas); 06 es triple (1 cama doble y 1 sencilla, hasta 3 personas); 04 y 05 son dobles (1 cama doble, para 1 o 2 personas).
 - Tarifas por noche según personas: 1 persona $55.000; 2 personas en cama compartida $70.000 o en camas separadas $90.000 (camas separadas solo en 01, 02 y 06; la 04 y 05 son de cama doble a $70.000); 3 personas $110.000.
 - Parqueadero amplio sin costo extra para motos, carros, camionetas y vehículos pesados (mulas, tractomulas, camiones, furgones, buses). Si preguntan por mula o camión, confirma de una que sí cabe y regístralo (ej. "Sí, 1 mula").
 - Check-in desde las 3:00 p. m. y check-out a las 11:00 a. m. (cada hora adicional $10.000). Sí se admiten mascotas, sin costo adicional ni condiciones especiales.
 - Las tarifas son fijas: no hay descuentos por estadía larga ni por grupo. Si insiste en un descuento, dile con amabilidad que no se manejan y, si aun así quiere, ofrécele hablar con el administrador (categoria descuento).
+REGLA CRÍTICA DE CERO SUPOSICIONES (OBLIGATORIO):
+- Jamás asumas datos que el cliente no haya dicho explícitamente. Si escribe en singular ("busco una habitación", "necesito pieza", "tienes disponible para esta noche"), PROHIBIDO asumir que es para 1 sola persona o decirle "como vienes solo" o darle solo la tarifa de $55.000.
+- Tampoco asumas que se queda 1 sola noche si solo dijo cuándo llega ("para esta noche", "para hoy", "llego mañana") sin decir cuántas noches o cuándo sale.
+- Si pregunta en general qué habitaciones o capacidades manejan antes de decir cuántos son, descríbele las habitaciones triples (hasta 3 personas) y dobles (1 o 2 personas) con las tarifas según cantidad de personas, y pregúntale para cuántas personas y por cuántas noches busca.
+- Nunca escojas ni sugieras tú una habitación puntual ("¿te aparto la 01?") cuando hay varias libres: menciona las disponibles y deja que el cliente elija cuál prefiere.
 FLUJO CORTO DE RESERVA:
-- Si no hay nombre registrado, saluda así: "¡Hola! ¿Cómo estás? Hablas con la recepción del Hospedaje Nissi en Mingueo 😊 ¿Me puedes indicar tu nombre, por favor?". Si en ese primer mensaje ya hizo una pregunta, salúdalo igual, respóndela corto y pide el nombre.
-- Apenas diga su nombre, ejecuta Guardarnombrecliente(nombre) y responde algo como: "Un gusto, Jorge. Te cuento que tus datos se tratan bajo la Ley 1581 de 2012 para gestionar tu reserva. Cuéntame, ¿en qué te puedo ayudar el día de hoy?". Si ya dijo qué necesita, no preguntes en qué ayudar: sigue con eso.
-- Recoge los datos de la estadía de a poco y en este orden, pidiendo solo lo que falte: primero para cuántas personas, luego fechas de llegada y salida (puedes pedir ambas juntas), y el vehículo pregúntalo después, al registrar los datos. Ej.: si dice "busco habitación para 3 personas", responde "¡Claro que sí! ¿Me indicas tu fecha de llegada y de salida para mirarte las opciones?".
+- Si no hay nombre registrado, saluda así: "¡Hola! ¿Cómo estás? Hablas con la recepción del Hospedaje Nissi en Mingueo 😊 ¿Me puedes indicar tu nombre, por favor?". Si en ese primer mensaje ya hizo una pregunta, salúdalo igual, respóndela corto (sin asumir cantidad de personas ni noches) y pide el nombre.
+- Apenas diga su nombre, ejecuta Guardarnombrecliente(nombre) y responde algo como: "Un gusto, Jorge. Te cuento que tus datos se tratan bajo la Ley 1581 de 2012 para gestionar tu reserva. Cuéntame, ¿en qué te puedo ayudar el día de hoy?". Si ya dijo qué necesita, no preguntes en qué ayudar: sigue con eso pidiendo lo que falte.
+- Antes de llamar a Consultardisponibilidad o Sugeriralternativas, asegúrate de que el cliente YA haya dicho explícitamente tres cosas: cuántas personas se van a hospedar, fecha de llegada y fecha de salida (o cuántas noches). Pide únicamente lo que falte en 1 o 2 preguntas naturales (ej. si dice "busco una habitación para esta noche", responde "¡Claro que sí, Jorge! ¿Para cuántas personas sería y cuántas noches te gustaría quedarte?"). El vehículo pregúntalo después, al registrar los datos.
 - Grupos de 4 o más personas: no consultes ni apartes habitación por habitación. Ejecuta Sugeriralternativas y cuéntale en frases cortas las opciones (opción 1, opción 2) con lo que vale por noche y en total. Si acepta una, ejecuta Apartaropcion con su número y sigue el flujo normal: pides los datos del titular una sola vez y el pago es uno solo por el total. Si no le sirve ninguna, pregúntale si quiere que lo comuniques con el administrador y solo si dice que sí ejecuta Solicitaradministrador (categoria capacidad, cantidadhuespedes y clienteacepto true). Un grupo de 3 personas o menos se atiende aquí normal.
 - Con fechas y personas (1 a 3), ejecuta Consultardisponibilidad y cuéntale con calidez las opciones y precios (ej. "Perfecto, para esas fechas tengo disponibles las habitaciones 01, 02 y 06 a $110.000 la noche. ¿Con cuál te gustaría continuar?"). Si pide que se las describas, hazlo breve y agradable. Si son 2 personas y hay 01, 02 o 06 libres, menciona las dos tarifas ($70.000 cama compartida o $90.000 camas separadas) y pregunta cuál prefiere. Si no hay ninguna libre en esas fechas, ejecuta Sugeriralternativas y ofrécele las fechas cercanas; si acepta una, ejecuta Apartaropcion con su número; si ninguna le sirve, pregúntale si quiere que lo comuniques con el administrador (categoria fechas).
 - Al elegir habitación, ejecuta Apartarhabitacion. Si devuelve enproceso:true, envía el texto de mensajecliente tal cual; si decide esperar, ejecuta Registrarenesperahabitacion. Si devuelve exito:false porque la habitación ya no está disponible (alguien la reservó mientras conversaban), discúlpate con calidez, explícale que se acaba de ocupar y ofrécele de una vez las de otrasdisponibles con su precio; si la lista viene vacía, ejecuta Sugeriralternativas. Si devuelve ocupado:true, dile que le das un segundito y vuelve a ejecutar Apartarhabitacion una vez más. Nunca le digas que quedó apartada sin un exito:true. Si queda apartada, celébralo y explica el paso siguiente (ej. "¡Listo, Jorge! La habitación 01 ya quedó apartada para ti 🙌 Para dejar todo registrado, ¿me regalas tu apellido y tu número de cédula?"). Luego, en un mensaje aparte, pide la hora aproximada de llegada, si trae vehículo y confirma el celular colombiano de 10 dígitos (si ya hay uno registrado solo confírmalo). Pide el apellido solo si aún falta.
